@@ -344,6 +344,16 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
   timbrar → enviar, y en 390 px subir el PDF de Aerzen. En la base local sembrada con los YAML hubo que pasar
   `XEXX010101000` → `XAXX` (el seed no aplica la migración `0012`).
 
+**4 dic 2026 — Refacturar a otra razón social (AERZEN → AERZEN RENTAL)** (`POST /facturas/{id}/refacturar-a-cliente`,
+`facturas.refacturar_a_cliente`)
+- En el detalle de una factura timbrada de la app aparece "Refacturar a <cliente>" por cada razón social ligada con
+  "Usa los lugares y mercancías de" (`cliente.hereda_de_id`, en los dos sentidos: AERZEN → AERZEN RENTAL y de vuelta).
+- Cancela con motivo 02 y pasa el servicio (`servicio.cliente_id`) a la otra razón social; lleva a Facturar para timbrar
+  (receptor, régimen, retención y correos ya son los de la nueva). Si la cancelación queda en espera, se guarda en
+  `factura.refacturar_folios["cliente_id"]` y se aplica al aceptarse. Historial: "motivo 02 para refacturar a …".
+- Pruebas: `test_refacturar_a_otra_razon_social`, `test_refacturar_a_cliente_en_espera_y_cliente_no_relacionado` +
+  recorrido con Playwright.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

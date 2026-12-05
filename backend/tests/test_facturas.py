@@ -476,3 +476,73 @@ def test_refacturar_valida_antes_de_cancelar(client: TestClient, admin_user: Usu
     )
     assert r.status_code == 422
     pac.cancel_cfdi.assert_not_called()
+
+
+def _otra_razon_social(client, h, padre_id):
+    r = client.post(
+        f"{API}/catalogos/clientes",
+        json={
+            "razon_social": "CHEMITAL RENTAL",
+            "nombre_comercial": "Chemital Rental",
+            "rfc": "CRE091007LG1",
+            "cp_fiscal": "52004",
+            "regimen_fiscal": "601",
+            "regimen_receptor": "moral",
+            "modo_acuse": "referencia",
+            "hereda_de_id": padre_id,
+        },
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_refacturar_a_otra_razon_social(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    padre_id = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"]
+    rental = _otra_razon_social(client, h, padre_id)
+
+    detalle = client.get(f"{API}/facturas/{factura['id']}", headers=h).json()
+    assert detalle["refacturar_a"] == [{"id": rental["id"], "nombre": "Chemital Rental"}]
+
+    pac.cancel_cfdi.return_value = {"Status": "canceled"}
+    r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "cancelada"
+    pac.cancel_cfdi.assert_called_once_with("abc123", "02")
+    s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
+    assert s["cliente"]["id"] == rental["id"] and s["estado_facturacion"] == "pendiente"
+    # Se timbra de nuevo, ahora a la otra razón social
+    fact = client.get(f"{API}/servicios/{servicio['id']}/facturacion", headers=h).json()
+    assert fact["receptor"]["rfc"] == "CRE091007LG1"
+    assert fact["validacion"]["ok"] is True, [c for c in fact["validacion"]["checks"] if c["nivel"] == "error"]
+    pac.create_cfdi.return_value = {**pac.create_cfdi.return_value, "Id": "def456", "Folio": 8,
+                                    "Complement": {"TaxStamp": {"Uuid": "2d90e747-05f4-4acc-ab93-876f0f32458f"}}}
+    r = client.post(f"{API}/servicios/{servicio['id']}/facturar", json={"total_esperado": fact["montos"]["total"]}, headers=h)
+    assert r.status_code == 200, r.text
+    nueva = client.get(f"{API}/facturas/{r.json()['factura']['id']}", headers=h).json()
+    assert nueva["cliente_id"] == rental["id"]
+    # y de vuelta: la Rental puede refacturarse a la razón social principal
+    assert nueva["refacturar_a"] == [{"id": padre_id, "nombre": "Chemital"}]
+
+
+def test_refacturar_a_cliente_en_espera_y_cliente_no_relacionado(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    padre_id = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"]
+    rental = _otra_razon_social(client, h, padre_id)
+
+    r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": str(uuid.uuid4())}, headers=h)
+    assert r.status_code == 422
+    pac.cancel_cfdi.assert_not_called()
+
+    pac.cancel_cfdi.return_value = {"Status": "pending"}
+    r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
+    assert r.json()["estado"] == "cancelacion_pendiente"
+    assert r.json()["refacturar_cliente_pendiente"] == "Chemital Rental"
+    assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] == padre_id
+
+    pac.get_cfdi.return_value = {"Status": "canceled"}
+    client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h)
+    assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] == rental["id"]

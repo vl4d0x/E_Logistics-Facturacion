@@ -32,6 +32,10 @@ class RefacturarIn(BaseModel):
     cambios: list[RefacturarCambioIn]
 
 
+class RefacturarClienteIn(BaseModel):
+    cliente_id: uuid.UUID
+
+
 class EnviarIn(BaseModel):
     to: list[str] | None = None
 
@@ -176,6 +180,30 @@ def refacturar(
         session, svc.get_factura(session, factura_id), [c.model_dump() for c in body.cambios], user
     )
     texto = f"{historial.describir_factura(session, factura)} · motivo 02 para refacturar"
+    if factura.estado == EstadoFactura.cancelacion_pendiente:
+        texto += " (pendiente de aceptación del cliente)"
+    historial.registrar(
+        session, user, FACTURA_CANCELADA, texto, servicio_id=factura.servicio_id, factura_id=factura.id
+    )
+    return svc.detalle(session, factura)
+
+
+@router.post("/{factura_id}/refacturar-a-cliente")
+def refacturar_a_cliente(
+    factura_id: uuid.UUID,
+    body: RefacturarClienteIn,
+    session: Session = Depends(get_session),
+    user: Usuario = Depends(require_role(RolUsuario.admin)),
+) -> dict[str, Any]:
+    """Cancela (motivo 02) y pasa el servicio a otra razón social del cliente (AERZEN → AERZEN RENTAL)."""
+    from app.modules.historial import service as historial
+    from app.modules.historial.models import FACTURA_CANCELADA
+
+    factura = svc.get_factura(session, factura_id)
+    texto = historial.describir_factura(session, factura)
+    factura = svc.refacturar_a_cliente(session, factura, body.cliente_id, user)
+    destino = svc._nombre_cliente(session, str(body.cliente_id))
+    texto += f" · motivo 02 para refacturar a {destino}"
     if factura.estado == EstadoFactura.cancelacion_pendiente:
         texto += " (pendiente de aceptación del cliente)"
     historial.registrar(

@@ -42,6 +42,9 @@ export interface FacturaDetalle extends FacturaResumen {
   /** Folios nuevos (por viaje) que "Refacturar" aplicará cuando el cliente acepte la cancelación. */
   refacturar_folios: Record<string, string> | null;
   servicio_estado_facturacion: "pendiente" | "facturado" | null;
+  /** Otras razones sociales del mismo cliente a las que se puede refacturar (AERZEN → AERZEN RENTAL). */
+  refacturar_a: { id: string; nombre: string }[];
+  refacturar_cliente_pendiente: string | null;
 }
 
 export interface RefacturarCambio {
@@ -133,6 +136,8 @@ export const useCancelarFactura = (id: string) =>
   useAccionFactura<{ motivo: string }>(id, "cancelar", "Cancelación solicitada", "No se pudo cancelar");
 export const useRefacturar = (id: string) =>
   useAccionFactura<{ cambios: RefacturarCambio[] }>(id, "refacturar", "Factura cancelada para refacturar", "No se pudo refacturar");
+export const useRefacturarACliente = (id: string) =>
+  useAccionFactura<{ cliente_id: string }>(id, "refacturar-a-cliente", "Factura cancelada para refacturar", "No se pudo refacturar");
 export const useActualizarEstatus = (id: string) =>
   useAccionFactura<undefined>(id, "actualizar-estatus", "Estatus actualizado", "No se pudo actualizar el estatus");
 export const useEnviarFactura = (id: string) =>

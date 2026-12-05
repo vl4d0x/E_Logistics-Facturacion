@@ -215,6 +215,10 @@ def detalle(session: Session, factura: Factura) -> dict:
         "metodo_pago": factura.metodo_pago,
         "pagado_externo": factura.pagado_externo,
         "refacturar_folios": (factura.refacturar_folios or {}).get("folios") or None,
+        "refacturar_cliente_pendiente": _nombre_cliente(session, (factura.refacturar_folios or {}).get("cliente_id")),
+        "refacturar_a": [
+            {"id": x.id, "nombre": x.nombre_comercial} for x in clientes_relacionados(session, c)
+        ] if factura.origen == "app" and factura.servicio_id else [],
         "servicio_estado_facturacion": s.estado_facturacion.value if s else None,
     }
 
@@ -331,8 +335,29 @@ def _marcar_cancelada(session: Session, factura: Factura) -> None:
 # --- Refacturar --------------------------------------------------------------
 
 
+def _nombre_cliente(session: Session, cliente_id: str | None) -> str | None:
+    if not cliente_id:
+        return None
+    cliente = session.get(Cliente, uuid.UUID(str(cliente_id)))
+    return cliente.nombre_comercial if cliente else None
+
+
+def clientes_relacionados(session: Session, cliente: Cliente) -> list[Cliente]:
+    """Otras razones sociales del mismo cliente ("Usa los lugares y mercancías de"): a las que se
+    puede refacturar un servicio. AERZEN ↔ AERZEN RENTAL."""
+    relacionados = list(
+        session.exec(
+            select(Cliente).where(Cliente.hereda_de_id == cliente.id, Cliente.activo == True)  # noqa: E712
+        ).all()
+    )
+    if cliente.hereda_de_id and (padre := session.get(Cliente, cliente.hereda_de_id)) is not None:
+        relacionados.insert(0, padre)
+    return relacionados
+
+
 def _aplicar_folios_refacturar(session: Session, factura: Factura) -> None:
-    """Ya cancelada la factura, pone los folios nuevos que pidió "Refacturar"."""
+    """Ya cancelada la factura, aplica lo que pidió "Refacturar": folios nuevos y/o el cliente
+    (otra razón social) al que se vuelve a facturar el servicio."""
     pendiente = factura.refacturar_folios
     if not pendiente:
         return
@@ -343,8 +368,41 @@ def _aplicar_folios_refacturar(session: Session, factura: Factura) -> None:
     usuario = session.get(Usuario, uuid.UUID(pendiente["usuario_id"]))
     for viaje_id, folio in (pendiente.get("folios") or {}).items():
         set_folio_viaje(session, uuid.UUID(viaje_id), folio, usuario)
+    if pendiente.get("cliente_id") and factura.servicio_id:
+        servicio = session.get(Servicio, factura.servicio_id)
+        servicio.cliente_id = uuid.UUID(pendiente["cliente_id"])
+        servicio.updated_at = utcnow()
+        session.add(servicio)
     factura.refacturar_folios = None
     session.add(factura)
+
+
+def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UUID, usuario) -> Factura:
+    """Cancela la factura (motivo 02) y deja el servicio a nombre de otra razón social del mismo
+    cliente (p. ej. AERZEN → AERZEN RENTAL) para timbrarlo de nuevo. Si la cancelación queda en
+    espera del cliente, el cambio se aplica al aceptarse."""
+    exigir_de_la_app(factura, "refactúrala")
+    if factura.servicio_id is None:
+        raise AppError("conflict", "La factura no tiene servicio", 409)
+    if factura.estado != EstadoFactura.timbrada:
+        raise AppError("conflict", "Solo se puede refacturar una factura timbrada", 409)
+    servicio = session.get(Servicio, factura.servicio_id)
+    actual = session.get(Cliente, servicio.cliente_id)
+    if cliente_id not in {x.id for x in clientes_relacionados(session, actual)}:
+        raise AppError(
+            "validation_error",
+            f"Solo se puede refacturar a otra razón social de {actual.nombre_comercial}",
+            422,
+            details=[{"field": "cliente_id", "issue": "no_relacionado"}],
+        )
+    factura = cancelar(session, factura, "02")
+    factura.refacturar_folios = {"usuario_id": str(usuario.id), "folios": {}, "cliente_id": str(cliente_id)}
+    if factura.estado == EstadoFactura.cancelada:
+        _aplicar_folios_refacturar(session, factura)
+    session.add(factura)
+    session.commit()
+    session.refresh(factura)
+    return factura
 
 
 def refacturar(session: Session, factura: Factura, cambios: list[dict], usuario) -> Factura:
