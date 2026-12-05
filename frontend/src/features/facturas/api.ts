@@ -39,6 +39,16 @@ export interface FacturaDetalle extends FacturaResumen {
   receptor_nombre: string;
   metodo_pago: string;
   pagado_externo: string;
+  /** Folios nuevos (por viaje) que "Refacturar" aplicará cuando el cliente acepte la cancelación. */
+  refacturar_folios: Record<string, string> | null;
+  servicio_estado_facturacion: "pendiente" | "facturado" | null;
+}
+
+export interface RefacturarCambio {
+  viaje_id: string;
+  folio?: string;
+  pedir_escaneo?: boolean;
+  motivo?: string;
 }
 
 export interface ResultadoImportacion {
@@ -121,6 +131,8 @@ function useAccionFactura<TBody>(id: string, accion: string, mensaje: string, fa
 
 export const useCancelarFactura = (id: string) =>
   useAccionFactura<{ motivo: string }>(id, "cancelar", "Cancelación solicitada", "No se pudo cancelar");
+export const useRefacturar = (id: string) =>
+  useAccionFactura<{ cambios: RefacturarCambio[] }>(id, "refacturar", "Factura cancelada para refacturar", "No se pudo refacturar");
 export const useActualizarEstatus = (id: string) =>
   useAccionFactura<undefined>(id, "actualizar-estatus", "Estatus actualizado", "No se pudo actualizar el estatus");
 export const useEnviarFactura = (id: string) =>

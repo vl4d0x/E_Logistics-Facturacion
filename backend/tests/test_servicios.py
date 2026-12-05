@@ -640,3 +640,17 @@ def test_terminar_en_bloque_sin_acuse_y_con_fallos_aislados(client: TestClient, 
     r2 = client.post(f"{API}/servicios/terminar-en-bloque", json={"servicio_ids": [ids[0]]}, headers=headers)
     assert r2.json()["resultados"][0]["ok"] is False
     assert client.post(f"{API}/servicios/terminar-en-bloque", json={"servicio_ids": []}, headers=headers).status_code == 422
+
+
+def test_cancelados_solo_aparecen_en_su_seccion(client: TestClient, admin_user: Usuario):
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers)
+    vivo = client.post(f"{API}/servicios", json=_servicio_payload(cat), headers=headers).json()
+    cancelado = client.post(f"{API}/servicios", json=_servicio_payload(cat), headers=headers).json()
+    client.post(f"{API}/servicios/{cancelado['id']}/cancelar", json={"motivo": "x"}, headers=headers)
+
+    ids = lambda url: [s["id"] for s in client.get(url, headers=headers).json()["items"]]  # noqa: E731
+    assert ids(f"{API}/servicios") == [vivo["id"]]
+    assert ids(f"{API}/servicios?vista=programados") == [vivo["id"]]
+    assert ids(f"{API}/servicios?q=%23{cancelado['numero']}") == []
+    assert ids(f"{API}/servicios?vista=cancelados") == [cancelado["id"]]

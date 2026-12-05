@@ -16,6 +16,7 @@ import {
   usePdfFactura,
 } from "./api";
 import { CancelarFacturaModal } from "./components/CancelarFacturaModal";
+import { RefacturarModal } from "./components/RefacturarModal";
 import { ESTADO_FACTURA, pesos } from "./format";
 
 export function FacturaDetailPage() {
@@ -28,6 +29,7 @@ export function FacturaDetailPage() {
   const actualizarEstatus = useActualizarEstatus(id);
   const duplicar = useDuplicarServicio(f?.servicio_id ?? "");
   const [cancelando, setCancelando] = useState(false);
+  const [refacturando, setRefacturando] = useState(false);
   const [destinatarios, setDestinatarios] = useState<string | null>(null);
   const [duplicando, setDuplicando] = useState(false);
   const [fechaDuplicado, setFechaDuplicado] = useState(hoyMexico());
@@ -111,6 +113,9 @@ export function FacturaDetailPage() {
           <Alert color="yellow" mt="md" icon={<IconAlertTriangle size={18} />}>
             Cancelación en espera de la aceptación del receptor (hasta 3 días hábiles). Los datos del servicio siguen
             bloqueados.
+            {f.refacturar_folios && (
+              <> Al aceptarse se cambiará el folio a {Object.values(f.refacturar_folios).join(", ")} para refacturar.</>
+            )}
             <Group mt="xs">
               <Button
                 size="xs"
@@ -121,6 +126,12 @@ export function FacturaDetailPage() {
                 Actualizar estatus
               </Button>
             </Group>
+          </Alert>
+        )}
+        {f.estado === "cancelada" && f.servicio_id && f.servicio_estado_facturacion !== "facturado" && (
+          <Alert color="blue" mt="md" variant="light">
+            Factura cancelada. Para volver a timbrar el servicio ve a{" "}
+            <Link to={`/admin/servicios/${f.servicio_id}/facturar`}>Facturar</Link>.
           </Alert>
         )}
         {f.ejercicio_anterior && f.estado === "timbrada" && (
@@ -230,6 +241,11 @@ export function FacturaDetailPage() {
                     Registrar pago
                   </Button>
                 )}
+                {f.estado === "timbrada" && f.servicio_id && (
+                  <Button variant="light" color="orange" onClick={() => setRefacturando(true)}>
+                    Refacturar con otro folio o acuse
+                  </Button>
+                )}
                 {f.estado === "timbrada" && (
                   <Button color="red" variant="light" onClick={() => setCancelando(true)}>
                     Cancelar factura
@@ -242,6 +258,7 @@ export function FacturaDetailPage() {
       )}
 
       <CancelarFacturaModal factura={cancelando ? f : null} onClose={() => setCancelando(false)} />
+      {f.servicio_id && <RefacturarModal factura={f} opened={refacturando} onClose={() => setRefacturando(false)} />}
 
       <Modal opened={duplicando} onClose={() => setDuplicando(false)} title="Duplicar servicio">
         <Stack>

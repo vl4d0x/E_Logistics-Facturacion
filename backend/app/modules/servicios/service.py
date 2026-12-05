@@ -471,8 +471,10 @@ def _filtrar_servicios(
         )
     elif vista == "facturados":
         stmt = stmt.where(Servicio.estado_facturacion == EstadoFacturacion.facturado)
-    elif vista == "cancelados":
+    if vista == "cancelados":
         stmt = stmt.where(Servicio.estado == EstadoServicio.cancelado)
+    else:  # los cancelados solo aparecen en su propia sección (Vlad, dic 2026)
+        stmt = stmt.where(Servicio.estado != EstadoServicio.cancelado)
     if cliente_id:
         stmt = stmt.where(Servicio.cliente_id == cliente_id)
     if operador_id:

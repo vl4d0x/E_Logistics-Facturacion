@@ -87,3 +87,7 @@ class Factura(TimestampMixin, table=True):
     )
     envio_error: str | None = Field(default=None)
     timbrado_at: datetime | None = Field(default=None)
+    # "Refacturar": folios nuevos por viaje que se aplican cuando el receptor acepta la
+    # cancelación (mientras está en espera el servicio sigue bloqueado).
+    # {"usuario_id": "...", "folios": {"<viaje_id>": "<folio>"}}
+    refacturar_folios: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))

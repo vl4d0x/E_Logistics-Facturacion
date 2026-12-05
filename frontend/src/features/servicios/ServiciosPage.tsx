@@ -141,7 +141,7 @@ export function ServiciosPage() {
         <Tabs value={vista} onChange={(v) => v && setVista(v as Vista | "todos")}>
           <Tabs.List>
             {TABS.map((t) => (
-              <Tabs.Tab key={t.value} value={t.value}>
+              <Tabs.Tab key={t.value} value={t.value} ml={t.value === "cancelados" ? "auto" : undefined}>
                 {t.label}
                 {conteos && t.value !== "todos" && (
                   <Text span size="xs" c="dimmed" ml={6}>

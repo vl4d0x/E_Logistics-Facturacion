@@ -307,6 +307,22 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - Pruebas: `test_viaje_con_fecha_futura_se_acomoda_a_la_fecha_del_servicio`,
   `test_servicio_con_fecha_futura_no_se_acomoda_y_lo_explica`, `test_cambiar_fecha_del_servicio_mueve_sus_viajes`.
 
+**4 dic 2026 — Servicios cancelados aparte** · los cancelados ya no salen en "Todos" ni en ninguna otra pestaña
+(tampoco al buscar): solo en la pestaña **Cancelados**, separada a la derecha (`_filtrar_servicios`).
+
+**4 dic 2026 — Refacturar con otro folio o acuse** (detalle de factura → Acciones; `POST /facturas/{id}/refacturar`,
+`facturas.refacturar`, migración `0021` `factura.refacturar_folios`)
+- Por destino: folio (REF) nuevo y/o "Pedir un escaneo nuevo" (solo clientes con acuse escaneado; con motivo para el
+  operador). Se valida todo **antes** de cancelar; luego cancela con **motivo 02** y anota "Canceló factura · motivo
+  02 para refacturar" en el Historial.
+- El re-escaneo se pide al momento (bloquea el timbrado hasta que llegue el escaneo nuevo). El folio se cambia en
+  cuanto la factura queda cancelada; si la cancelación queda **en espera** del cliente (> $1,000), se guarda en
+  `refacturar_folios` y se aplica solo al aceptarse ("Actualizar estatus"); si el cliente la rechaza se descarta.
+- Cancelada al momento → la app lleva a Facturar para volver a timbrar (el timbrado lo confirma el admin). Una factura
+  cancelada con servicio sin refacturar muestra el enlace a Facturar.
+- Pruebas: `test_refacturar_*` (`tests/test_facturas.py`), `test_cancelados_solo_aparecen_en_su_seccion`. **No se
+  probó en producción ni con Playwright** (la cancelación real nunca se ha probado, ver §1.1 paso 4).
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y
@@ -421,7 +437,7 @@ cliente.plantilla_correo (con los textos por cliente) · `0012` RFC XEXX → XAX
 cliente.hereda_de_id (AERZEN RENTAL → AERZEN) y nombres de clientes sin espacios sobrantes. · `0015`
 viaje.reescaneo_motivo/_solicitado_at/_solicitado_por. · `0016` Facturar con Excel (registro_excel*,
 viaje.sin_acuse). · `0017` factura sin servicio: cliente_id, origen, pagado_externo, parcialidades_externas. ·
-`0018` foto_evidencia (fotos opcionales del servicio para el correo). · `0019` servicio.sin_carta_porte · `0020` movimiento (historial).
+`0018` foto_evidencia (fotos opcionales del servicio para el correo). · `0019` servicio.sin_carta_porte · `0020` movimiento (historial). · `0021` factura.refacturar_folios.
 
 ## 8. Cómo se probó de punta a punta sin tocar producción
 

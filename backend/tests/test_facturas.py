@@ -414,3 +414,65 @@ def test_enviar_todas_omite_sin_correo_y_anteriores_al_corte(client: TestClient,
     # timbradas antes del corte (las del sandbox en producción) ni aparecen
     monkeypatch.setattr(facturas_service, "ENVIO_EN_BLOQUE_DESDE", facturas_service.datetime(2999, 1, 1, tzinfo=facturas_service.MX))
     assert client.get(f"{API}/facturas/envio-pendiente", headers=h).json()["facturas"] == []
+
+
+def _folios(client, h, servicio_id):
+    viajes = client.get(f"{API}/servicios/{servicio_id}", headers=h).json()["viajes"]
+    return {
+        v["id"]: [a["referencia"] for a in v["acuses"] if a["tipo"] == "referencia"] for v in viajes if v["tipo"] == "entrega"
+    }
+
+
+def test_refacturar_con_otro_folio_cancela_y_cambia_el_folio(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    entrega = servicio["viajes"][1]["id"]
+    pac.cancel_cfdi.return_value = {"Status": "canceled"}
+    r = client.post(
+        f"{API}/facturas/{factura['id']}/refacturar",
+        json={"cambios": [{"viaje_id": entrega, "folio": "NUEVO-99"}]},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "cancelada" and r.json()["refacturar_folios"] is None
+    pac.cancel_cfdi.assert_called_once_with("abc123", "02")
+    assert _folios(client, h, servicio["id"]) == {entrega: ["NUEVO-99"]}
+    # Listo para timbrar de nuevo
+    assert client.get(f"{API}/servicios/{servicio['id']}/validar", headers=h).json()["ok"] is True
+
+
+def test_refacturar_en_espera_aplica_el_folio_al_aceptarse(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    entrega = servicio["viajes"][1]["id"]
+    pac.cancel_cfdi.return_value = {"Status": "pending"}
+    r = client.post(
+        f"{API}/facturas/{factura['id']}/refacturar",
+        json={"cambios": [{"viaje_id": entrega, "folio": "NUEVO-99"}]},
+        headers=h,
+    )
+    assert r.json()["estado"] == "cancelacion_pendiente"
+    assert r.json()["refacturar_folios"] == {entrega: "NUEVO-99"}
+    assert _folios(client, h, servicio["id"]) == {entrega: ["FOLIO-2257"]}  # aún no
+
+    pac.get_cfdi.return_value = {"Status": "canceled"}
+    r = client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "cancelada" and r.json()["refacturar_folios"] is None
+    assert _folios(client, h, servicio["id"]) == {entrega: ["NUEVO-99"]}
+
+
+def test_refacturar_valida_antes_de_cancelar(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    entrega = servicio["viajes"][1]["id"]
+    # sin cambios
+    assert client.post(f"{API}/facturas/{factura['id']}/refacturar", json={"cambios": []}, headers=h).status_code == 422
+    # el cliente de prueba usa referencia, no escaneo
+    r = client.post(
+        f"{API}/facturas/{factura['id']}/refacturar",
+        json={"cambios": [{"viaje_id": entrega, "pedir_escaneo": True}]},
+        headers=h,
+    )
+    assert r.status_code == 422
+    pac.cancel_cfdi.assert_not_called()

@@ -214,6 +214,8 @@ def detalle(session: Session, factura: Factura) -> dict:
         "receptor_nombre": factura.receptor_nombre or c.razon_social,
         "metodo_pago": factura.metodo_pago,
         "pagado_externo": factura.pagado_externo,
+        "refacturar_folios": (factura.refacturar_folios or {}).get("folios") or None,
+        "servicio_estado_facturacion": s.estado_facturacion.value if s else None,
     }
 
 
@@ -262,10 +264,12 @@ def _aplicar_estatus(session: Session, factura: Factura, estatus: str, acuse_xml
     if estatus in {"canceled", "cancelled"}:
         _marcar_cancelada(session, factura)
         _guardar_acuse_cancelacion(factura, acuse_xml_b64)
+        _aplicar_folios_refacturar(session, factura)
     elif estatus == "active":
         # El receptor rechazó (o no procedió): la factura sigue vigente, se informa al admin.
         factura.estado = EstadoFactura.timbrada
         factura.cancelacion_solicitada_at = None
+        factura.refacturar_folios = None  # ya no se refactura: los folios se quedan como estaban
     else:  # "pending": el receptor tiene hasta 72 h para aceptar o rechazar
         factura.estado = EstadoFactura.cancelacion_pendiente
 
@@ -322,6 +326,72 @@ def _marcar_cancelada(session: Session, factura: Factura) -> None:
         servicio = session.get(Servicio, factura.servicio_id)
         servicio.estado_facturacion = EstadoFacturacion.pendiente  # datos fiscales editables otra vez
         session.add(servicio)
+
+
+# --- Refacturar --------------------------------------------------------------
+
+
+def _aplicar_folios_refacturar(session: Session, factura: Factura) -> None:
+    """Ya cancelada la factura, pone los folios nuevos que pidió "Refacturar"."""
+    pendiente = factura.refacturar_folios
+    if not pendiente:
+        return
+    from app.modules.auth.models import Usuario
+    from app.modules.servicios.service import set_folio_viaje
+
+    session.flush()  # la factura ya no es vigente: el servicio vuelve a ser editable
+    usuario = session.get(Usuario, uuid.UUID(pendiente["usuario_id"]))
+    for viaje_id, folio in (pendiente.get("folios") or {}).items():
+        set_folio_viaje(session, uuid.UUID(viaje_id), folio, usuario)
+    factura.refacturar_folios = None
+    session.add(factura)
+
+
+def refacturar(session: Session, factura: Factura, cambios: list[dict], usuario) -> Factura:
+    """Cancela la factura (motivo 02) para volver a timbrar el servicio con otro folio o acuse.
+
+    `cambios`: por destino, `folio` nuevo y/o `pedir_escaneo` (con `motivo`). Se revisa todo
+    antes de cancelar. El re-escaneo se pide de inmediato (bloquea el timbrado hasta que llegue
+    el escaneo nuevo); el folio se cambia en cuanto la factura queda cancelada, y si la
+    cancelación queda en espera del cliente, se guarda y se aplica al aceptarse."""
+    from app.modules.servicios.service import solicitar_reescaneo
+
+    exigir_de_la_app(factura, "refactúrala")
+    if factura.servicio_id is None:
+        raise AppError("conflict", "La factura no tiene servicio", 409)
+    if factura.estado != EstadoFactura.timbrada:
+        raise AppError("conflict", "Solo se puede refacturar una factura timbrada", 409)
+    servicio = session.get(Servicio, factura.servicio_id)
+    cliente = session.get(Cliente, servicio.cliente_id)
+    folios: dict[str, str] = {}
+    escaneos: list[tuple[uuid.UUID, str | None]] = []
+    for cambio in cambios:
+        viaje = session.get(Viaje, cambio["viaje_id"])
+        if viaje is None or viaje.servicio_id != servicio.id or viaje.destino_lugar_id is None:
+            raise AppError("validation_error", "Uno de los destinos no es de este servicio", 422)
+        folio = (cambio.get("folio") or "").strip()
+        if folio:
+            folios[str(viaje.id)] = folio
+        if cambio.get("pedir_escaneo"):
+            if cliente.modo_acuse != ModoAcuse.escaneo:
+                raise AppError(
+                    "validation_error", "Este cliente no usa acuse escaneado: cambia el folio", 422
+                )
+            escaneos.append((viaje.id, cambio.get("motivo")))
+    if not folios and not escaneos:
+        raise AppError("validation_error", "Indica el folio nuevo o pide el escaneo nuevo de algún destino", 422)
+
+    factura = cancelar(session, factura, "02")
+    for viaje_id, motivo in escaneos:
+        solicitar_reescaneo(session, viaje_id, motivo or f"Refacturar la factura {factura.serie or ''}{factura.folio or ''}", usuario)
+    if folios:
+        factura.refacturar_folios = {"usuario_id": str(usuario.id), "folios": folios}
+        if factura.estado == EstadoFactura.cancelada:
+            _aplicar_folios_refacturar(session, factura)
+        session.add(factura)
+        session.commit()
+        session.refresh(factura)
+    return factura
 
 
 # --- Correo ------------------------------------------------------------------
