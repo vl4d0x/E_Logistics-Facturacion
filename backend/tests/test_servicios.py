@@ -654,3 +654,39 @@ def test_cancelados_solo_aparecen_en_su_seccion(client: TestClient, admin_user: 
     assert ids(f"{API}/servicios?vista=programados") == [vivo["id"]]
     assert ids(f"{API}/servicios?q=%23{cancelado['numero']}") == []
     assert ids(f"{API}/servicios?vista=cancelados") == [cancelado["id"]]
+
+
+def test_vista_pasados_y_terminar_con_la_fecha_del_servicio(client: TestClient, admin_user: Usuario):
+    from datetime import date, timedelta
+
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers)
+    pasado = client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha="2026-10-03"), headers=headers).json()
+    manana = (date.today() + timedelta(days=2)).isoformat()
+    client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha=manana), headers=headers)
+
+    items = client.get(f"{API}/servicios?vista=pasados", headers=headers).json()["items"]
+    assert [i["id"] for i in items] == [pasado["id"]]
+    assert items[0]["estado"] == "programado" and "peso_total_kg" in items[0]
+
+    r = client.post(f"{API}/servicios/{pasado['id']}/terminar-con-fecha", headers=headers)
+    assert r.status_code == 200, r.text
+    detalle = r.json()
+    assert detalle["estado"] == "terminado"
+    assert all(v["estado"] == "terminado" for v in detalle["viajes"])
+    # Las horas son del día del servicio (hora de México), no de hoy
+    fact = client.get(f"{API}/servicios/{pasado['id']}/facturacion", headers=headers).json()
+    assert [u["fecha_hora"][:16] for u in fact["ubicaciones"]] == ["2026-10-03T09:00", "2026-10-03T10:00"]
+    # Sigue en "pasados" hasta que se facture; repetir no falla
+    assert client.post(f"{API}/servicios/{pasado['id']}/terminar-con-fecha", headers=headers).status_code == 200
+    assert [i["id"] for i in client.get(f"{API}/servicios?vista=pasados", headers=headers).json()["items"]] == [pasado["id"]]
+
+
+def test_terminar_en_bloque_servicio_pasado_usa_su_fecha(client: TestClient, admin_user: Usuario):
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers)
+    s = client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha="2026-10-03"), headers=headers).json()
+    r = client.post(f"{API}/servicios/terminar-en-bloque", json={"servicio_ids": [s["id"]]}, headers=headers)
+    assert r.json()["resultados"][0]["ok"] is True
+    fact = client.get(f"{API}/servicios/{s['id']}/facturacion", headers=headers).json()
+    assert all(u["fecha_hora"].startswith("2026-10-03") for u in fact["ubicaciones"])

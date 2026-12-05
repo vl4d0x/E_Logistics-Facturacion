@@ -10,7 +10,7 @@ from sqlmodel import Session, delete, select
 
 from app.core.errors import AppError
 from app.core.models import utcnow
-from app.core.tiempo import MX, ahora_mx, hoy_mx
+from app.core.tiempo import MX, ahora_mx, horarios_del_dia, hoy_mx, mx_a_utc
 from app.modules.auth.models import Usuario
 from app.modules.catalogos.models import Cliente, Lugar, MercanciaFrecuente, Operador, Unidad
 from app.modules.catalogos.service import clientes_del_catalogo
@@ -515,19 +515,8 @@ def _resolver_lugar(session: Session, elegido: LugarElegidoIn, cliente: Cliente)
     return lugar, True
 
 
-def _utc(momento_mx: datetime) -> datetime:
-    return momento_mx.replace(tzinfo=MX).astimezone(UTC)
-
-
-def _horarios(fecha: date, destinos: int) -> list[datetime]:
-    """Hora (México) de salida del origen y de llegada a cada destino. El Excel no trae horas:
-    salida 9:00 y una hora por destino; si el servicio es de hoy, termina antes de ahora."""
-    paso = timedelta(hours=1)
-    base = datetime.combine(fecha, time(9, 0))
-    if fecha >= hoy_mx():
-        paso = timedelta(minutes=15)
-        base = max(datetime.combine(fecha, time(0, 5)), ahora_mx() - paso * (destinos + 1))
-    return [base + paso * i for i in range(destinos + 1)]
+_utc = mx_a_utc
+_horarios = horarios_del_dia
 
 
 def crear_servicio(session: Session, numero_fila: int, data: CrearDesdeFilaIn, usuario: Usuario) -> Servicio:

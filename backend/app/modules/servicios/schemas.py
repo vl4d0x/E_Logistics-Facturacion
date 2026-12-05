@@ -258,6 +258,8 @@ class ServicioListItemOut(BaseModel):
     acuses_completos: int
     reescaneos: int = 0  # entregas con la etiqueta "Re-escaneo"
     subtotal: Decimal | None
+    peso_total_kg: float = 0  # suma de la carga (mercancías) de todos los viajes
+    sin_carta_porte: bool = False
 
 
 class ConteosOut(BaseModel):

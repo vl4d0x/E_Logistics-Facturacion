@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useEnviarPendientes, useEnvioPendiente, type ResultadoEnvio } from "../api";
 import { pesos } from "../format";
 
-export function EnviarTodasButton() {
+export function EnviarTodasButton({ label = "Enviar todas" }: { label?: string } = {}) {
   const { data } = useEnvioPendiente();
   const [abierto, setAbierto] = useState(false);
   const enviables = (data?.facturas ?? []).filter((f) => !f.motivo_no_enviable);
@@ -16,7 +16,7 @@ export function EnviarTodasButton() {
     <>
       <Tooltip label={n ? "Envía cada factura a los correos de su cliente" : "No hay facturas sin enviar"}>
         <Button leftSection={<IconMailForward size={16} />} onClick={() => setAbierto(true)} disabled={!data?.facturas.length}>
-          Enviar todas{n ? ` (${n})` : ""}
+          {label}{n ? ` (${n})` : ""}
         </Button>
       </Tooltip>
       {abierto && <EnviarTodasModal onClose={() => setAbierto(false)} />}

@@ -19,6 +19,7 @@ import { UsuariosPage } from "../routes/admin/configuracion/UsuariosPage";
 import { HistorialPage } from "../features/historial/HistorialPage";
 import { FacturasPage } from "../features/facturas/FacturasPage";
 import { FacturarExcelPage } from "../features/registroExcel/FacturarExcelPage";
+import { FacturarPasadosPage } from "../features/facturarPasados/FacturarPasadosPage";
 import { CobranzaPage } from "../features/cobranza/CobranzaPage";
 import { PagoDetailPage } from "../features/cobranza/PagoDetailPage";
 import { FacturaDetailPage } from "../features/facturas/FacturaDetailPage";
@@ -65,6 +66,7 @@ export function AppRouter() {
           <Route path="servicios/:id/editar" element={<ServicioFormPage />} />
           <Route path="servicios/:id/facturar" element={<FacturarPage />} />
           <Route path="facturar-excel" element={<FacturarExcelPage />} />
+          <Route path="facturar-pasados" element={<FacturarPasadosPage />} />
           <Route path="historial" element={<HistorialPage />} />
           <Route path="facturas" element={<FacturasPage />} />
           <Route path="facturas/:id" element={<FacturaDetailPage />} />

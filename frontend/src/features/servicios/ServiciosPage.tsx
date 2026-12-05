@@ -145,7 +145,7 @@ export function ServiciosPage() {
                 {t.label}
                 {conteos && t.value !== "todos" && (
                   <Text span size="xs" c="dimmed" ml={6}>
-                    ({conteos[t.value as Vista]})
+                    ({(conteos as unknown as Record<string, number>)[t.value]})
                   </Text>
                 )}
               </Tabs.Tab>

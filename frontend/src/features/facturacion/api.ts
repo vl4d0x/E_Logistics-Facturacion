@@ -84,3 +84,12 @@ export function useGuardarDesglose(servicioId: string) {
     onError: (err) => toastError(err, "No se pudo guardar el desglose"),
   });
 }
+
+/** Termina en nombre del operador con las horas de la fecha del servicio ("Facturar pasados"). */
+export function useTerminarConFecha(servicioId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post(`/api/v1/servicios/${servicioId}/terminar-con-fecha`, {}),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["servicios"] }),
+  });
+}

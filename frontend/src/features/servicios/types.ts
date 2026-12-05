@@ -151,6 +151,8 @@ export interface ServicioListItem {
   acuses_completos: number;
   reescaneos?: number;
   subtotal: number | null;
+  peso_total_kg?: number;
+  sin_carta_porte?: boolean;
 }
 
 export interface Conteos {
@@ -161,7 +163,7 @@ export interface Conteos {
   cancelados: number;
 }
 
-export type Vista = "programados" | "en_curso" | "por_facturar" | "facturados" | "cancelados";
+export type Vista = "programados" | "en_curso" | "por_facturar" | "facturados" | "cancelados" | "pasados";
 
 export interface FacturaVigente {
   id: string;

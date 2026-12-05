@@ -323,6 +323,27 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - Pruebas: `test_refacturar_*` (`tests/test_facturas.py`), `test_cancelados_solo_aparecen_en_su_seccion`. **No se
   probó en producción ni con Playwright** (la cancelación real nunca se ha probado, ver §1.1 paso 4).
 
+**4 dic 2026 — Facturar pasados** (menú "Facturar pasados", `/admin/facturar-pasados`, `features/facturarPasados/`)
+- Para cuando la app se usa solo registrando y el operador no cierra el servicio. Tabla de servicios con fecha ≤ hoy,
+  no cancelados y sin facturar, terminados o no (`GET /servicios?vista=pasados`; el item trae `peso_total_kg` y
+  `sin_carta_porte`). La columna Estado dice qué falta (Acuse · Carga · Precio) o "Lista" (`faltantes.ts`).
+- Al abrir una fila (una a la vez): 1 Acuse (REF y/o PDF por destino, "No tiene"), 2 Carga (sin Carta Porte o
+  mercancías, el mismo editor de Facturar), 3 Precio (subtotal, "usar sugerido", total con IVA), 4 Concepto (editable,
+  "Regenerar"). Debajo, solo los errores que bloquean (el de "aún no terminado" se oculta) y un enlace a Facturar para
+  lo demás (ruta, unidad, receptor).
+- "Facturar": si el operador no lo cerró, primero `POST /servicios/{id}/terminar-con-fecha`
+  (`terminar_con_fecha_del_servicio`): termina los viajes con las horas **de la fecha del servicio** (9:00 y +1 h por
+  destino, o las programadas; helper `core/tiempo.horarios_del_dia`, el mismo de Facturar con Excel), no con la hora
+  de hoy. Luego timbra y en la fila se ve el PDF con "Enviar al cliente" / "No enviar por ahora". La fila se queda
+  como "Facturada" en esa sesión.
+- Botón "Enviar pendientes (N)" = el mismo "Enviar todas" (`EnviarTodasButton label=…`).
+- **Corrección**: "Terminar en bloque" de un servicio de un día anterior también usa ahora las horas de su fecha (antes
+  la Carta Porte salía con la hora del día en que se terminaba).
+- Pruebas: `test_vista_pasados_y_terminar_con_la_fecha_del_servicio`, `test_terminar_en_bloque_servicio_pasado_usa_su_fecha`,
+  `faltantes.test.ts` y recorrido con Playwright (Postgres en Docker, Facturama y Resend falsos): REF + carga →
+  timbrar → enviar, y en 390 px subir el PDF de Aerzen. En la base local sembrada con los YAML hubo que pasar
+  `XEXX010101000` → `XAXX` (el seed no aplica la migración `0012`).
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

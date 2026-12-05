@@ -133,6 +133,17 @@ def marcar_terminado(
     return service.build_servicio_detalle(session, servicio)
 
 
+@router.post("/servicios/{servicio_id}/terminar-con-fecha", response_model=ServicioDetalleOut)
+def terminar_con_fecha(
+    servicio_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    user: Usuario = Depends(require_role(RolUsuario.admin)),
+) -> ServicioDetalleOut:
+    """"Facturar pasados": termina en nombre del operador con las horas de la fecha del servicio."""
+    servicio = service.terminar_con_fecha_del_servicio(session, servicio_id, user)
+    return service.build_servicio_detalle(session, servicio)
+
+
 @router.post("/servicios/{servicio_id}/cancelar", response_model=ServicioDetalleOut)
 def cancelar_servicio(
     servicio_id: uuid.UUID,

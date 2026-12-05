@@ -1,12 +1,13 @@
 """Lógica de negocio de servicios y viajes — `fase-2-servicios`, `02 §3.7-3.10/§4/§5`."""
 import uuid
+from datetime import datetime
 from typing import Any
 
 from sqlmodel import Session, func, select
 
 from app.core.errors import AppError
 from app.core.models import utcnow
-from app.core.tiempo import hoy_mx
+from app.core.tiempo import horarios_del_dia, hoy_mx, mx_a_utc
 from app.modules.auth.models import Usuario
 from app.modules.catalogos.models import (
     Cliente,
@@ -404,6 +405,11 @@ def list_servicios(
                     ):
                         acuses_comp += 1
         reescaneos = sum(1 for v in viajes if v.reescaneo_solicitado_at is not None)
+        peso_total = session.exec(
+            select(func.coalesce(func.sum(ViajeMercancia.peso_kg), 0)).where(
+                ViajeMercancia.viaje_id.in_([v.id for v in viajes] or [uuid.uuid4()])
+            )
+        ).one()
         items.append(
             ServicioListItemOut(
                 id=s.id,
@@ -422,6 +428,8 @@ def list_servicios(
                 acuses_completos=acuses_comp,
                 reescaneos=reescaneos,
                 subtotal=s.subtotal,
+                peso_total_kg=float(peso_total or 0),
+                sin_carta_porte=s.sin_carta_porte,
             )
         )
     return items, total
@@ -468,6 +476,11 @@ def _filtrar_servicios(
             (Servicio.estado == EstadoServicio.terminado)
             | (Servicio.timbrado_anticipado == True),
             Servicio.estado != EstadoServicio.cancelado,
+        )
+    elif vista == "pasados":  # "Facturar pasados": lo ya realizado que falta facturar, terminado o no
+        stmt = stmt.where(
+            Servicio.estado_facturacion == EstadoFacturacion.pendiente,
+            Servicio.fecha <= hoy_mx(),
         )
     elif vista == "facturados":
         stmt = stmt.where(Servicio.estado_facturacion == EstadoFacturacion.facturado)
@@ -657,6 +670,42 @@ def marcar_terminado(session: Session, servicio_id: uuid.UUID) -> Servicio:
     return servicio
 
 
+def terminar_con_fecha_del_servicio(session: Session, servicio_id: uuid.UUID, usuario: Usuario) -> Servicio:
+    """Termina en nombre del operador un servicio que ya se hizo, con las horas **de su fecha**
+    (no las de hoy): salida 9:00 y una hora por destino, o las horas programadas si las tiene.
+    Así la Carta Porte de un servicio pasado no sale con la fecha del día en que se factura.
+    No pide acuse ni folio. Los viajes ya terminados no se tocan."""
+    servicio = get_servicio(session, servicio_id)
+    _check_editable(session, servicio)
+    if servicio.estado == EstadoServicio.terminado:
+        return servicio
+    viajes = session.exec(select(Viaje).where(Viaje.servicio_id == servicio.id).order_by(Viaje.orden)).all()
+    horas = horarios_del_dia(servicio.fecha, max(len(viajes) - 1, 0))
+    for i, v in enumerate(viajes):
+        if v.estado == EstadoViaje.terminado:
+            continue
+        momento = horas[min(i, len(horas) - 1)]
+        programada = v.hora_llegada_programada if v.destino_lugar_id else v.hora_salida_programada
+        if v.fecha != servicio.fecha or (programada and servicio.fecha < hoy_mx()):
+            momento = datetime.combine(v.fecha, programada or momento.time())
+        v.estado = EstadoViaje.terminado
+        v.terminado_at = mx_a_utc(momento)
+        v.terminado_por = usuario.id
+        if v.destino_lugar_id:
+            v.hora_llegada = momento.time()
+        v.updated_at = utcnow()
+        session.add(v)
+    servicio.estado = EstadoServicio.terminado
+    servicio.iniciado_at = servicio.iniciado_at or mx_a_utc(horas[0])
+    servicio.terminado_at = mx_a_utc(horas[-1])
+    servicio.terminado_por_admin = True
+    servicio.updated_at = utcnow()
+    session.add(servicio)
+    session.commit()
+    session.refresh(servicio)
+    return servicio
+
+
 def terminar_en_bloque(
     session: Session, servicio_ids: list[uuid.UUID], current_user: Usuario
 ) -> list[dict]:
@@ -673,6 +722,18 @@ def terminar_en_bloque(
             _check_editable(session, servicio)
             if servicio.estado == EstadoServicio.terminado:
                 raise AppError("conflict", "Ya estaba terminado", 409)
+            if servicio.fecha < hoy_mx():
+                # Servicio de otro día: con las horas de su fecha, no las de hoy (Carta Porte).
+                terminados = session.exec(
+                    select(func.count()).select_from(Viaje).where(
+                        Viaje.servicio_id == sid, Viaje.estado != EstadoViaje.terminado
+                    )
+                ).one()
+                terminar_con_fecha_del_servicio(session, sid, current_user)
+                resultados.append(
+                    {"servicio_id": sid, "numero": numero, "ok": True, "viajes_terminados": terminados}
+                )
+                continue
             pendientes = session.exec(
                 select(Viaje)
                 .where(Viaje.servicio_id == sid, Viaje.estado != EstadoViaje.terminado)
