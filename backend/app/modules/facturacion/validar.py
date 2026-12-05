@@ -378,7 +378,13 @@ def validar_servicio(session: Session, servicio: Servicio) -> list[ValidacionChe
         futuras = [v.orden for v in viajes if v.fecha > hoy]
         if futuras:
             checks.append(
-                _error("fecha_futura", f"El viaje {', '.join(str(o) for o in futuras)} tiene fecha futura", "viajes")
+                _error(
+                    "fecha_futura",
+                    f"El servicio tiene fecha futura ({servicio.fecha:%d/%m/%Y}); cámbiala en Editar servicio"
+                    if servicio.fecha > hoy
+                    else f"El viaje {', '.join(str(o) for o in futuras)} tiene fecha futura",
+                    "viajes",
+                )
             )
         else:
             checks.append(_ok("fecha_futura", "viajes"))

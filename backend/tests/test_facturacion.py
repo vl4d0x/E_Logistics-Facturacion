@@ -454,3 +454,47 @@ def test_concepto_con_varios_destinos_junta_los_folios_en_ref(client: TestClient
     assert lineas[0] == "UNIDAD: 2.0 TON" and lineas[1] == "ORIGEN: Planta Chemital"
     assert lineas[2].startswith("DESTINO: Tiendas Express") and lineas[3].startswith("FECHA: ")
     assert lineas[4] == "REF: 5151, 5152"
+
+
+def test_viaje_con_fecha_futura_se_acomoda_a_la_fecha_del_servicio(client: TestClient, admin_user: Usuario):
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers, poliza=True)
+    payload = _servicio_payload(cat)
+    payload["viajes"][1]["fecha"] = "2099-01-15"  # el destino se quedó con una fecha futura
+    servicio = client.post(f"{API}/servicios", json=payload, headers=headers).json()
+    viaje_recoleccion, viaje_entrega = servicio["viajes"][0]["id"], servicio["viajes"][1]["id"]
+    client.post(f"{API}/viajes/{viaje_entrega}/terminar", json={"referencia_acuse": "F-1"}, headers=headers)
+    client.post(f"{API}/viajes/{viaje_recoleccion}/terminar", json={}, headers=headers)
+    client.post(f"{API}/servicios/{servicio['id']}/marcar-terminado", headers=headers)
+
+    r = client.get(f"{API}/servicios/{servicio['id']}/validar", headers=headers)
+    assert r.status_code == 200, r.text
+    assert [c for c in r.json()["checks"] if c["nivel"] == "error"] == []
+
+    detalle = client.get(f"{API}/servicios/{servicio['id']}", headers=headers).json()
+    assert {v["fecha"] for v in detalle["viajes"]} == {"2026-10-03"}
+
+
+def test_servicio_con_fecha_futura_no_se_acomoda_y_lo_explica(client: TestClient, admin_user: Usuario):
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers, poliza=True)
+    servicio = client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha="2099-01-15"), headers=headers).json()
+    for v in reversed(servicio["viajes"]):
+        client.post(f"{API}/viajes/{v['id']}/terminar", json={"referencia_acuse": "F-1"}, headers=headers)
+    client.post(f"{API}/servicios/{servicio['id']}/marcar-terminado", headers=headers)
+
+    checks = client.get(f"{API}/servicios/{servicio['id']}/validar", headers=headers).json()["checks"]
+    futura = next(c for c in checks if c["regla"] == "fecha_futura")
+    assert futura["nivel"] == "error"
+    assert "servicio tiene fecha futura" in futura["mensaje"]
+
+
+def test_cambiar_fecha_del_servicio_mueve_sus_viajes(client: TestClient, admin_user: Usuario):
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers, poliza=True)
+    servicio = client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha="2099-01-15"), headers=headers).json()
+
+    r = client.patch(f"{API}/servicios/{servicio['id']}", json={"fecha": "2026-10-05"}, headers=headers)
+    assert r.status_code == 200, r.text
+    detalle = client.get(f"{API}/servicios/{servicio['id']}", headers=headers).json()
+    assert {v["fecha"] for v in detalle["viajes"]} == {"2026-10-05"}

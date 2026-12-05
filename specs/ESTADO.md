@@ -297,6 +297,16 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
   router de la acción (ahí está el usuario). Los timbrados "con $0 y cancelar" cuentan como un solo "Facturó".
 - Pruebas: `tests/test_historial.py`; Playwright local en escritorio y 390 px.
 
+**4 dic 2026 — Fecha futura en un viaje se acomoda sola** (`servicios.service.acomodar_fechas_futuras`)
+- Al abrir Facturar, validar o timbrar (modo normal, sin factura vigente, servicio no cancelado), cada viaje con
+  fecha futura pasa a la **fecha del servicio** y se guarda. Así ya no sale el error `fecha_futura` por un viaje
+  que se quedó con otra fecha. Si la fecha futura es la **del servicio**, no se toca: el error dice "El servicio
+  tiene fecha futura (dd/mm/aaaa); cámbiala en Editar servicio".
+- Causa encontrada: `PATCH /servicios/{id}` cambiaba la fecha del servicio pero no la de sus viajes. Ahora los
+  viajes que tenían la fecha anterior del servicio se mueven con ella.
+- Pruebas: `test_viaje_con_fecha_futura_se_acomoda_a_la_fecha_del_servicio`,
+  `test_servicio_con_fecha_futura_no_se_acomoda_y_lo_explica`, `test_cambiar_fecha_del_servicio_mueve_sus_viajes`.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

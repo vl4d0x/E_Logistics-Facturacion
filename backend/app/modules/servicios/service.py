@@ -6,6 +6,7 @@ from sqlmodel import Session, func, select
 
 from app.core.errors import AppError
 from app.core.models import utcnow
+from app.core.tiempo import hoy_mx
 from app.modules.auth.models import Usuario
 from app.modules.catalogos.models import (
     Cliente,
@@ -549,13 +550,50 @@ def update_servicio(session: Session, servicio_id: uuid.UUID, data: ServicioUpda
                 "Unidad" if field_name == "unidad_id" else "Operador",
             )
 
+    fecha_anterior = servicio.fecha
     for k, v in payload.items():
         setattr(servicio, k, v)
+    if "fecha" in payload and payload["fecha"] != fecha_anterior:
+        # Los viajes que iban en la fecha anterior del servicio se mueven con él: si no,
+        # se quedaban con la fecha vieja (p. ej. una futura) y Facturar los rechazaba.
+        for viaje in session.exec(
+            select(Viaje).where(Viaje.servicio_id == servicio.id, Viaje.fecha == fecha_anterior)
+        ).all():
+            viaje.fecha = servicio.fecha
+            viaje.updated_at = utcnow()
+            session.add(viaje)
     servicio.updated_at = utcnow()
     session.add(servicio)
     session.commit()
     session.refresh(servicio)
     return servicio
+
+
+def acomodar_fechas_futuras(session: Session, servicio: Servicio) -> list[int]:
+    """Antes de validar/timbrar: un viaje con fecha futura se pasa a la fecha del servicio
+    (si esa no es futura). Pedido de Vlad (dic 2026) para que Facturar no falle con
+    "fecha futura" por un viaje que se quedó con otra fecha. No aplica al timbrado
+    anticipado (ahí las fechas futuras son normales) ni con factura vigente o servicio
+    cancelado. Devuelve el `orden` de los viajes ajustados (ya guardados)."""
+    anticipado = servicio.timbrado_anticipado and servicio.estado != EstadoServicio.terminado
+    hoy = hoy_mx()
+    if (
+        anticipado
+        or servicio.estado == EstadoServicio.cancelado
+        or servicio.fecha > hoy
+        or datos_fiscales_bloqueados(session, servicio)
+    ):
+        return []
+    viajes = session.exec(
+        select(Viaje).where(Viaje.servicio_id == servicio.id, Viaje.fecha > hoy).order_by(Viaje.orden)
+    ).all()
+    for viaje in viajes:
+        viaje.fecha = servicio.fecha
+        viaje.updated_at = utcnow()
+        session.add(viaje)
+    if viajes:
+        session.commit()
+    return [v.orden for v in viajes]
 
 
 def duplicar_servicio(
