@@ -67,6 +67,7 @@ export function AppRouter() {
           <Route path="servicios/:id/facturar" element={<FacturarPage />} />
           <Route path="facturar-excel" element={<FacturarExcelPage />} />
           <Route path="facturar-pasados" element={<FacturarPasadosPage />} />
+          <Route path="registrar-pasados" element={<ServicioFormPage pasado />} />
           <Route path="historial" element={<HistorialPage />} />
           <Route path="facturas" element={<FacturasPage />} />
           <Route path="facturas/:id" element={<FacturaDetailPage />} />

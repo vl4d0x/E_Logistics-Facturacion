@@ -354,6 +354,17 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - Pruebas: `test_refacturar_a_otra_razon_social`, `test_refacturar_a_cliente_en_espera_y_cliente_no_relacionado` +
   recorrido con Playwright.
 
+**4 dic 2026 — Registrar pasados** (menú "Registrar pasados", `/admin/registrar-pasados` = `ServicioFormPage pasado`)
+- El formulario de Nuevo servicio sin: mensaje de WhatsApp, "Timbrar antes del servicio"/"$0 y cancelar", notas por
+  viaje (`ViajeRowEditor sinNotas`). Horas programadas no hay en el formulario: las pone `terminar-con-fecha`.
+- "Registrar y seguir": crea el servicio, lo termina con las horas de su fecha (`POST /servicios/{id}/terminar-con-fecha`,
+  así no le llega pendiente al operador) y deja el formulario limpio con el foco en Cliente. **La fecha se conserva**
+  para registrar varios del mismo día. No acepta fecha futura. Quedan en "Facturar pasados".
+- Vlad eligió solo quitar esas 4 cosas (4 dic 2026). Ideas ofrecidas y **no** pedidas: recordar cliente/unidad/operador,
+  botones Ayer/−1 día, REF/PDF en el alta, lista "Registrados hoy", aviso de duplicado, atajos, "Registrar y facturar".
+- Probado con Playwright (Postgres en Docker): dos servicios seguidos del 30/11, quedan terminados a las 9:00/10:00 de
+  ese día y aparecen en Facturar pasados; 390 px.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

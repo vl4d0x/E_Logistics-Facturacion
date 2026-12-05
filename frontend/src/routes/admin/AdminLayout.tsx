@@ -1,6 +1,7 @@
 import {
   IconBooks,
   IconCalendarCheck,
+  IconCalendarPlus,
   IconCoin,
   IconFileInvoice,
   IconFileSpreadsheet,
@@ -35,6 +36,12 @@ const NAV_ITEMS: NavItem[] = [
     subtitle: "Una fila de tu Excel de registros → servicio listo para timbrar",
     to: "/admin/facturar-excel",
     icon: IconFileSpreadsheet,
+  },
+  {
+    label: "Registrar pasados",
+    subtitle: "Servicios que ya se hicieron, uno tras otro (quedan listos para Facturar pasados)",
+    to: "/admin/registrar-pasados",
+    icon: IconCalendarPlus,
   },
   {
     label: "Facturar pasados",

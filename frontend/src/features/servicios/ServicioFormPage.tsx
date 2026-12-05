@@ -17,9 +17,12 @@ import {
   TextInput,
 } from "@mantine/core";
 import { IconAlertTriangle, IconPlus } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { notifications } from "@mantine/notifications";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Card } from "../../components/Card";
+import { api, ApiError } from "../../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { TotalConIva } from "../../components/TotalConIva";
 import { calcularImpuestos, pesos } from "../../lib/money";
 import { numberInputValue } from "../../lib/numberInput";
@@ -60,9 +63,15 @@ export function viajesADrafts(servicio: ServicioDetalle): ViajeDraft[] {
   }));
 }
 
-export function ServicioFormPage() {
+/** `pasado`: "Registrar pasados" — servicio que ya se hizo: se guarda terminado con su fecha (sin
+ *  pasar por el operador), sin timbrado anticipado, notas por viaje ni mensaje de WhatsApp, y el
+ *  formulario queda limpio para registrar el siguiente. */
+export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) {
   const { id } = useParams<{ id: string }>();
   const editando = Boolean(id);
+  const clienteRef = useRef<HTMLInputElement>(null);
+  const [registrando, setRegistrando] = useState(false);
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const crear = useCrearServicio();
   const guardar = useGuardarEdicionServicio(id ?? "");
@@ -161,11 +170,65 @@ export function ServicioFormPage() {
   const rutaCompleta =
     viajes.length > 1 &&
     viajes.every((v) => (v.tipo === "recoleccion" ? v.origen_lugar_id : v.destino_lugar_id));
+  const fechaFutura = pasado && fecha > hoyMexico();
   const puedeGuardar =
-    clienteId && unidadId && operadorId && rutaCompleta && (!subtotalObligatorio || subtotal);
+    clienteId && unidadId && operadorId && rutaCompleta && (!subtotalObligatorio || subtotal) && !fechaFutura;
+
+  function limpiarParaElSiguiente() {
+    // La fecha se queda: lo normal es registrar varios del mismo día seguidos.
+    setClienteId(null);
+    setUnidadId(null);
+    setOperadorId(null);
+    setNotas("");
+    setSubtotal(null);
+    setViajes([]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => clienteRef.current?.focus(), 50);
+  }
+
+  async function registrarPasado() {
+    if (!clienteId || !unidadId || !operadorId) return;
+    setRegistrando(true);
+    try {
+      const servicio = await api.post<ServicioDetalle>("/api/v1/servicios", {
+        cliente_id: clienteId,
+        unidad_id: unidadId,
+        operador_id: operadorId,
+        fecha,
+        notas: notas || null,
+        subtotal,
+        timbrado_anticipado: false,
+        timbrado_modo: "precio",
+        viajes: viajes.map((d) => ({ ...draftToViajeIn(d), notas_admin: null })),
+      });
+      try {
+        await api.post(`/api/v1/servicios/${servicio.id}/terminar-con-fecha`, {});
+      } catch {
+        notifications.show({
+          color: "yellow",
+          message: `El servicio #${servicio.numero} se registró, pero no se pudo marcar terminado. Se termina al facturarlo.`,
+        });
+      }
+      notifications.show({ color: "green", message: `Servicio #${servicio.numero} registrado. Sigue con el siguiente.` });
+      limpiarParaElSiguiente();
+    } catch (err) {
+      notifications.show({
+        color: "red",
+        title: "No se pudo registrar",
+        message: err instanceof ApiError ? err.message : "Error inesperado",
+      });
+    } finally {
+      setRegistrando(false);
+      queryClient.invalidateQueries({ queryKey: ["servicios"] });
+    }
+  }
 
   function handleSubmit() {
     if (!clienteId || !unidadId || !operadorId) return;
+    if (pasado) {
+      void registrarPasado();
+      return;
+    }
     if (editando && original) {
       guardar.mutate(
         {
@@ -242,6 +305,7 @@ export function ServicioFormPage() {
           </Text>
           <Stack gap="md">
             <Select
+              ref={clienteRef}
               label="Cliente"
               placeholder="Elige un cliente"
               required
@@ -260,6 +324,8 @@ export function ServicioFormPage() {
               type="date"
               required
               value={fecha}
+              max={pasado ? hoyMexico() : undefined}
+              error={fechaFutura ? "Es un servicio pasado: la fecha no puede ser futura" : undefined}
               onChange={(e) => setFecha(e.currentTarget.value)}
             />
             <div>
@@ -313,6 +379,7 @@ export function ServicioFormPage() {
                 puedeQuitar={v.tipo === "entrega" && viajes.filter((o) => o.tipo === "entrega").length > 1}
                 viaje={v}
                 clienteId={clienteId ?? ""}
+                sinNotas={pasado}
                 onChange={(patch) => actualizarViaje(v.key, patch)}
                 onRemove={() => quitarViaje(v.key)}
               />
@@ -372,6 +439,7 @@ export function ServicioFormPage() {
           )}
           <TotalConIva subtotal={subtotal} regimenReceptor={clienteSeleccionado?.regimen_receptor} />
 
+          {!pasado && (
           <Switch
             mt="md"
             label="Timbrar antes del servicio"
@@ -379,6 +447,7 @@ export function ServicioFormPage() {
             checked={timbradoAnticipado}
             onChange={(e) => setTimbradoAnticipado(e.currentTarget.checked)}
           />
+          )}
           {timbradoAnticipado && (
             <Radio.Group
               mt="sm"
@@ -410,16 +479,20 @@ export function ServicioFormPage() {
           <Group justify="flex-end" mt="xl">
             <Button
               variant="default"
-              onClick={() => navigate(editando ? `/admin/servicios/${id}` : "/admin/servicios")}
+              onClick={() =>
+                pasado ? limpiarParaElSiguiente() : navigate(editando ? `/admin/servicios/${id}` : "/admin/servicios")
+              }
             >
-              Cancelar
+              {pasado ? "Limpiar" : "Cancelar"}
             </Button>
             <Button
               disabled={!puedeGuardar}
-              loading={crear.isPending || guardar.isPending}
+              loading={crear.isPending || guardar.isPending || registrando}
               onClick={handleSubmit}
             >
-              {editando
+              {pasado
+                ? "Registrar y seguir"
+                : editando
                 ? "Guardar cambios"
                 : timbradoAnticipado
                   ? "Crear y revisar para timbrar"

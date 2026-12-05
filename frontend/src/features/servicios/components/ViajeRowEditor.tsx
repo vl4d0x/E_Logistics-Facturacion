@@ -78,6 +78,7 @@ export function ViajeRowEditor({
   onChange,
   onRemove,
   puedeQuitar = true,
+  sinNotas = false,
 }: {
   /** "Origen", "Destino 1", ... */
   etiqueta: string;
@@ -85,6 +86,8 @@ export function ViajeRowEditor({
   clienteId: string;
   /** El origen y el último destino no se pueden quitar. */
   puedeQuitar?: boolean;
+  /** "Registrar pasados": sin notas por viaje. */
+  sinNotas?: boolean;
   onChange: (patch: Partial<ViajeDraft>) => void;
   onRemove: () => void;
 }) {
@@ -222,13 +225,15 @@ export function ViajeRowEditor({
           }}
         />
       </Group>
-      <Textarea
-        label="Notas para este viaje"
-        autosize
-        minRows={1}
-        value={viaje.notas_admin ?? ""}
-        onChange={(e) => onChange({ notas_admin: e.currentTarget.value })}
-      />
+      {!sinNotas && (
+        <Textarea
+          label="Notas para este viaje"
+          autosize
+          minRows={1}
+          value={viaje.notas_admin ?? ""}
+          onChange={(e) => onChange({ notas_admin: e.currentTarget.value })}
+        />
+      )}
     </Stack>
   );
 }
