@@ -158,3 +158,28 @@ def test_estadisticas_facturas_por_mes_contra_facturado(client: TestClient, sess
     assert d["facturas_promedio_mes"] == 3 and d["facturado_promedio_mes"] == "10000.00"
     # meses=0: desde la primera factura (agosto)
     assert client.get(f"{API}/dashboard/estadisticas/facturas-por-mes?meses=0", headers=h).json()["items"][0]["mes"] == "2026-08"
+
+
+def test_dashboard_no_cuenta_facturas_anteriores_a_2026(client: TestClient, session: Session, admin_user: Usuario):
+    """Como en Cobranza: ingresos, por cobrar y cancelaciones en espera ignoran lo emitido antes de 2026."""
+    from datetime import UTC, datetime
+
+    h = _auth_headers(client, admin_user.email)
+    c = _cliente(session)
+    vieja = _factura(session, c, 900, "1650.00", 5)
+    vieja.fecha_emision = datetime(2025, 12, 20, 18, tzinfo=UTC)
+    vieja_espera = _factura(session, c, 901, "1650.00", 5)
+    vieja_espera.fecha_emision = datetime(2025, 12, 21, 18, tzinfo=UTC)
+    vieja_espera.estado = EstadoFactura.cancelacion_pendiente
+    session.add(vieja), session.add(vieja_espera)
+    _factura(session, c, 902, "1650.00", 5)  # sept 2026
+    session.commit()
+
+    dic = client.get(f"{API}/dashboard/ingresos?anio=2025&mes=12", headers=h).json()
+    assert dic["periodo"]["facturado"] == "0.00" and dic["totales_anio"]["facturado"] == "0.00"
+    ene = client.get(f"{API}/dashboard/ingresos?anio=2026&mes=1", headers=h).json()
+    assert [p["facturado"] for p in ene["meses_previos"]] == ["0.00", "0.00"]
+    assert client.get(f"{API}/dashboard/ingresos?anio=2026&mes=9", headers=h).json()["periodo"]["facturado"] == "1848.00"
+    cobrar = client.get(f"{API}/dashboard/por-cobrar?anio=todos", headers=h).json()
+    assert cobrar["items"][0]["saldo"] == "1848.00" and cobrar["items"][0]["facturas_abiertas"] == 1
+    assert client.get(f"{API}/dashboard/cancelaciones-en-espera", headers=h).json()["items"] == []

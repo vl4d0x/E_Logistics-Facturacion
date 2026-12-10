@@ -22,6 +22,8 @@ from app.modules.servicios.models import (
 )
 
 _VIGENTES = (EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente)  # pendiente cuenta como vigente
+# Como en Cobranza: el dashboard no cuenta facturas emitidas antes de 2026 (Vlad, 9 dic 2026).
+_DESDE = cobranza.COBRANZA_DESDE.astimezone(UTC)
 
 
 def _stamp() -> str:
@@ -86,6 +88,7 @@ def ingresos(session: Session, anio: int, mes: int) -> dict[str, Any]:
         select(Factura).where(
             Factura.estado.in_(_VIGENTES),
             Factura.fecha_emision.is_not(None),
+            Factura.fecha_emision >= _DESDE,
             # La refacturada a otra razón social en espera: ya cuenta la nueva.
             ~((Factura.estado == EstadoFactura.cancelacion_pendiente) & Factura.refacturada_a_id.is_not(None)),
         )
@@ -132,12 +135,12 @@ def por_cobrar(session: Session, anio: str | None, limit: int | None) -> dict[st
 def cancelaciones_en_espera(session: Session) -> dict[str, Any]:
     """Refresca el estatus de cada solicitud (con el throttle de 5 min) y las lista."""
     items: list[dict[str, Any]] = []
-    for f in session.exec(select(Factura).where(Factura.estado == EstadoFactura.cancelacion_pendiente)).all():
+    for f in session.exec(select(Factura).where(Factura.estado == EstadoFactura.cancelacion_pendiente, Factura.fecha_emision >= _DESDE)).all():
         try:
             facturas_service.actualizar_estatus(session, f)
         except AppError:
             session.rollback()  # throttle, Facturama caído o sin configurar: se muestra como está
-    for f in session.exec(select(Factura).where(Factura.estado == EstadoFactura.cancelacion_pendiente)).all():
+    for f in session.exec(select(Factura).where(Factura.estado == EstadoFactura.cancelacion_pendiente, Factura.fecha_emision >= _DESDE)).all():
         c = session.get(Cliente, f.cliente_id)
         items.append(
             {

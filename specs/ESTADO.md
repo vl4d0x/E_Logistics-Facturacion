@@ -445,6 +445,13 @@ Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan c
   quería ver Vlad. Probado con Playwright (Chrome del sistema) en 1280/390 px con el reporte importado en Postgres local.
 - Prueba: `test_estadisticas_facturas_por_mes_contra_facturado`.
 
+**9 dic 2026 — Dashboard: no cuenta lo emitido antes de 2026** (mismo corte que Cobranza, `cobranza.COBRANZA_DESDE`)
+- `dashboard/service.py`: `ingresos` y `cancelaciones_en_espera` filtran `fecha_emision >= 2026-01-01` (hora MX);
+  "Por cobrar" ya usaba `cobranza.resumen_clientes`. Solo filtro: no toca facturas ni timbra.
+- Front: aviso azul arriba del dashboard ("No se toman en cuenta las facturas emitidas antes de 2026"); el selector
+  de año de "Ingresos por mes" no baja de 2026 y "Por cobrar" no ofrece años anteriores.
+- Prueba: `test_dashboard_no_cuenta_facturas_anteriores_a_2026`.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

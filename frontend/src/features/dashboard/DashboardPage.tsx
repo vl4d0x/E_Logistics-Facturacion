@@ -1,6 +1,6 @@
 // `05 §7.6` — Dashboard: pendientes, ingresos por periodo y por mes, por cobrar y cancelaciones en espera.
-import { ActionIcon, Badge, Button, Drawer, Group, ScrollArea, Select, Stack, Text, UnstyledButton } from "@mantine/core";
-import { IconChevronLeft, IconChevronRight, IconRefresh } from "@tabler/icons-react";
+import { ActionIcon, Alert, Badge, Button, Drawer, Group, ScrollArea, Select, Stack, Text, UnstyledButton } from "@mantine/core";
+import { IconChevronLeft, IconChevronRight, IconInfoCircle, IconRefresh } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -50,6 +50,8 @@ function Leyenda({ color, texto, onClick }: { color: string; texto: string; onCl
   );
 }
 
+const DESDE_ANIO = 2026; // el backend ignora lo emitido antes (`cobranza.COBRANZA_DESDE`)
+
 export function DashboardPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -71,12 +73,16 @@ export function DashboardPage() {
   const aCobranza = (tab: string, mes: string) => ir(`/admin/cobranza?tab=${tab}&mes=${mes}`);
   const mesTexto = periodo ? mesLabel(periodo.mes) : "";
 
-  const aniosOpciones = [{ value: "todos", label: "Todos los años" }, ...[0, 1, 2, 3].map((d) => ({ value: String(hoy.getFullYear() - d), label: String(hoy.getFullYear() - d) }))];
+  // Lo emitido antes de 2026 no cuenta en el dashboard (como en Cobranza): no se ofrecen años anteriores.
+  const aniosOpciones = [{ value: "todos", label: "Todos los años" }, ...[0, 1, 2, 3].map((d) => hoy.getFullYear() - d).filter((a) => a >= DESDE_ANIO).map((a) => ({ value: String(a), label: String(a) }))];
   const items = cobrar ? (verTodos ? cobrar.items : cobrar.items.slice(0, 5)) : [];
   const totalSaldo = cobrar?.items.reduce((s, i) => s + Number(i.saldo), 0) ?? 0;
 
   return (
     <Stack gap="md">
+      <Alert color="blue" variant="light" p="xs" icon={<IconInfoCircle size={16} />}>
+        No se toman en cuenta las facturas emitidas antes de 2026.
+      </Alert>
       <div className="el-grid-tiles">
         <CountTile
           titulo="Por facturar" valor={pend?.por_facturar ?? "—"} to="/admin/servicios?vista=por_facturar"
@@ -126,7 +132,7 @@ export function DashboardPage() {
 
         <DashCard titulo="Ingresos por mes" actualizado={ing?.actualizado_at} onRefresh={refrescar("ingresos")}>
           <Group justify="center" mb="xs" gap="xs">
-            <ActionIcon variant="subtle" aria-label="Año anterior" onClick={() => setAnio(anio - 1)}><IconChevronLeft size={16} /></ActionIcon>
+            <ActionIcon variant="subtle" aria-label="Año anterior" disabled={anio <= DESDE_ANIO} onClick={() => setAnio(anio - 1)}><IconChevronLeft size={16} /></ActionIcon>
             <Text fw={600}>{anio}</Text>
             <ActionIcon variant="subtle" aria-label="Año siguiente" onClick={() => setAnio(anio + 1)}><IconChevronRight size={16} /></ActionIcon>
           </Group>
