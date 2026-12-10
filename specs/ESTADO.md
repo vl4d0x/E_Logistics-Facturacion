@@ -417,6 +417,15 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
   base). El widget de saldos por cliente del dashboard usa el mismo resumen, así que también cambia; los ingresos del
   dashboard no se tocaron. Vlad insistió: **nada de timbrar ni generar REP** para esto.
 - Prueba: `test_cobranza_no_cuenta_canceladas_ni_anteriores_a_2026`.
+- **Checkbox "Contar canceladas"** (Por cobrar): `?incluir_canceladas=true` en `/cobranza/clientes` y `/cobranza/facturas`
+  suma también las `cancelada` y `cancelacion_pendiente` (desde 2026) con su badge; no se pueden seleccionar para un pago
+  (y `aplicar` ya las rechaza). El resumen trae `canceladas` por cliente.
+- **Botón "Estatus de cancelaciones"** (`CancelacionesModal`): `GET /cobranza/cancelaciones` lista las de 2026 con
+  estatus aceptada / en proceso / rechazada (rechazada = `timbrada` con `motivo_cancelacion`, porque al rechazarse vuelve
+  a vigente). "Consultar estatus ahora" = `POST /cobranza/cancelaciones/consultar`: `actualizar_estatus` (solo
+  `get_cfdi` a Facturama, 5 min de espera por factura) de las en proceso; **no timbra ni cancela**.
+- Prueba: `test_cobranza_contar_canceladas_y_estatus_de_cancelaciones` (Facturama simulado; verifica que no se llama
+  `create_cfdi` ni `cancel_cfdi`).
 
 ## 3. Pendientes conocidos
 

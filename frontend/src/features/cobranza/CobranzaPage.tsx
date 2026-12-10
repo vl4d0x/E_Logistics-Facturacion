@@ -1,19 +1,31 @@
 // H5.1, H5.7, H5.8 — Cobranza: Por cobrar, Pagos y REP, Pagadas.
-import { Badge, Checkbox, Group, Table, Tabs, Text } from "@mantine/core";
+import { Badge, Button, Checkbox, Group, Table, Tabs, Text } from "@mantine/core";
+import { IconListCheck } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card } from "../../components/Card";
 import { OrigenFacturaBadge } from "../../components/OrigenFacturaBadge";
 import { centavos, pesos, useCobranzaClientes, useCobranzaFacturas, usePagos } from "./api";
+import { CancelacionesModal } from "./CancelacionesModal";
 import { RegistrarPagoPanel } from "./RegistrarPagoPanel";
+
+const ESTADO_CANCELADA: Record<string, { color: string; texto: string }> = {
+  cancelada: { color: "gray", texto: "Cancelada" },
+  cancelacion_pendiente: { color: "orange", texto: "Cancelación en proceso" },
+};
 
 function PorCobrarTab() {
   const [params, setParams] = useSearchParams();
   const clienteId = params.get("cliente");
-  const { data: clientes } = useCobranzaClientes();
+  // "Contar canceladas": ver los saldos con y sin las canceladas (y las que esperan que el cliente acepte).
+  const [conCanceladas, setConCanceladas] = useState(false);
+  const [verCancelaciones, setVerCancelaciones] = useState(false);
+  const { data: clientes } = useCobranzaClientes(conCanceladas);
   const mes = params.get("mes");
   const anio = params.get("anio");
-  const { data: facturas = [] } = useCobranzaFacturas(clienteId, "pendiente,parcial", mes, anio);
+  const { data: listadas = [] } = useCobranzaFacturas(clienteId, "pendiente,parcial", mes, anio, conCanceladas);
+  // A una cancelada no se le aplica un pago: solo las vigentes van al panel de pago.
+  const facturas = listadas.filter((f) => (f.estado ?? "timbrada") === "timbrada");
   const [seleccion, setSeleccion] = useState<Record<string, number>>({});
   const preseleccion = params.get("factura"); // atajo desde el detalle de una factura (H5.2)
   const inicial = facturas.find((f) => f.id === preseleccion);
@@ -30,6 +42,21 @@ function PorCobrarTab() {
   return (
     <div className="el-grid-aside">
       <Card>
+        <Group justify="space-between" mb="sm" gap="sm">
+          <Checkbox
+            label="Contar canceladas"
+            description="Incluye las canceladas y las que esperan que el cliente acepte"
+            checked={conCanceladas}
+            onChange={(e) => {
+              setSeleccion({});
+              setConCanceladas(e.currentTarget.checked);
+            }}
+          />
+          <Button variant="light" leftSection={<IconListCheck size={16} />} onClick={() => setVerCancelaciones(true)}>
+            Estatus de cancelaciones
+          </Button>
+        </Group>
+        <CancelacionesModal opened={verCancelaciones} onClose={() => setVerCancelaciones(false)} />
         <Table verticalSpacing="xs" highlightOnHover mb="lg">
           <Table.Thead>
             <Table.Tr><Table.Th>Cliente</Table.Th><Table.Th ta="right">Saldo</Table.Th><Table.Th ta="right">Vencido</Table.Th><Table.Th>Facturas</Table.Th></Table.Tr>
@@ -44,7 +71,15 @@ function PorCobrarTab() {
                 <Table.Td>{c.cliente.nombre_comercial}</Table.Td>
                 <Table.Td ta="right">{pesos(c.saldo)}</Table.Td>
                 <Table.Td ta="right" c={Number(c.saldo_vencido) > 0 ? "red" : undefined}>{pesos(c.saldo_vencido)}</Table.Td>
-                <Table.Td>{c.facturas_abiertas}</Table.Td>
+                <Table.Td>
+                  {c.facturas_abiertas}
+                  {conCanceladas && !!c.canceladas && (
+                    <Text span size="xs" c="dimmed">
+                      {" "}
+                      ({c.canceladas} cancelada{c.canceladas === 1 ? "" : "s"})
+                    </Text>
+                  )}
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -56,10 +91,19 @@ function PorCobrarTab() {
               <Table.Tr><Table.Th /><Table.Th>Folio</Table.Th><Table.Th>Servicio</Table.Th><Table.Th>Emisión</Table.Th><Table.Th ta="right">Total</Table.Th><Table.Th ta="right">Saldo</Table.Th><Table.Th>Antigüedad</Table.Th></Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {facturas.map((f) => (
-                <Table.Tr key={f.id}>
-                  <Table.Td><Checkbox checked={f.id in seleccion} onChange={() => alternar(f.id, f.saldo_insoluto)} aria-label={`Seleccionar ${f.folio}`} /></Table.Td>
-                  <Table.Td data-label="Folio">{f.folio}</Table.Td>
+              {listadas.map((f) => {
+                const cancelada = ESTADO_CANCELADA[f.estado ?? "timbrada"];
+                return (
+                <Table.Tr key={f.id} style={cancelada ? { opacity: 0.7 } : undefined}>
+                  <Table.Td><Checkbox checked={f.id in seleccion} disabled={!!cancelada} onChange={() => alternar(f.id, f.saldo_insoluto)} aria-label={`Seleccionar ${f.folio}`} /></Table.Td>
+                  <Table.Td data-label="Folio">
+                    {f.folio}
+                    {cancelada && (
+                      <Badge ml={6} size="xs" color={cancelada.color} variant="light">
+                        {cancelada.texto}
+                      </Badge>
+                    )}
+                  </Table.Td>
                   <Table.Td data-label="Servicio">
                     {f.servicio ? `#${f.servicio.numero} · ${f.servicio.ruta_resumen}` : <OrigenFacturaBadge origen={f.origen ?? "facturador"} />}
                   </Table.Td>
@@ -68,7 +112,8 @@ function PorCobrarTab() {
                   <Table.Td ta="right" data-label="Saldo">{pesos(f.saldo_insoluto)}</Table.Td>
                   <Table.Td><Badge color={f.vencida ? "red" : "gray"} variant="light" title={f.vencida ? "Vencida" : undefined} style={{ maxWidth: "none" }}>{f.dias_transcurridos} d{f.vencida ? " ⚠" : ""}</Badge></Table.Td>
                 </Table.Tr>
-              ))}
+                );
+              })}
             </Table.Tbody>
           </Table>
         )}

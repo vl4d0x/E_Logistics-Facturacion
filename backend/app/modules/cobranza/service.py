@@ -38,9 +38,14 @@ _CENTAVO = Decimal("0.01")
 COBRANZA_DESDE = datetime(2026, 1, 1, tzinfo=_MX)
 
 
-def _cobrable():
-    """Condición SQL de las facturas que cuentan en Cobranza."""
-    return (Factura.estado == EstadoFactura.timbrada) & (Factura.fecha_emision >= COBRANZA_DESDE.astimezone(UTC))
+_CANCELADAS = (EstadoFactura.cancelada, EstadoFactura.cancelacion_pendiente)
+
+
+def _cobrable(incluir_canceladas: bool = False):
+    """Condición SQL de las facturas que cuentan en Cobranza. Con `incluir_canceladas` (checkbox
+    "Contar canceladas") también las canceladas y las que esperan que el cliente acepte la cancelación."""
+    estados = (EstadoFactura.timbrada, *_CANCELADAS) if incluir_canceladas else (EstadoFactura.timbrada,)
+    return Factura.estado.in_(estados) & (Factura.fecha_emision >= COBRANZA_DESDE.astimezone(UTC))
 
 
 def money(valor: Decimal | None) -> str | None:
@@ -183,12 +188,12 @@ def _vencida(f: Factura, dias_credito: int) -> tuple[int, bool]:
     return dias, dias > dias_credito
 
 
-def resumen_clientes(session: Session, anio: int | None) -> list[dict[str, Any]]:
+def resumen_clientes(session: Session, anio: int | None, incluir_canceladas: bool = False) -> list[dict[str, Any]]:
     filas: dict[uuid.UUID, dict[str, Any]] = {}
     stmt = (
         select(Factura, Cliente)
         .join(Cliente, Factura.cliente_id == Cliente.id)
-        .where(_cobrable(), Factura.saldo_insoluto > 0)
+        .where(_cobrable(incluir_canceladas), Factura.saldo_insoluto > 0)
     )
     for f, c in session.exec(stmt).all():
         if anio and f.fecha_emision and a_hora_mx(f.fecha_emision).year != anio:
@@ -201,8 +206,11 @@ def resumen_clientes(session: Session, anio: int | None) -> list[dict[str, Any]]
                 "facturas_abiertas": 0,
                 "saldo_vencido": Decimal(0),
                 "factura_mas_antigua": None,
+                "canceladas": 0,  # cuántas de las contadas están canceladas o en espera
             },
         )
+        if f.estado != EstadoFactura.timbrada:
+            fila["canceladas"] += 1
         fila["saldo"] += f.saldo_insoluto
         fila["facturas_abiertas"] += 1
         if _vencida(f, c.dias_credito)[1]:
@@ -217,12 +225,17 @@ def resumen_clientes(session: Session, anio: int | None) -> list[dict[str, Any]]
 
 
 def listar_facturas(
-    session: Session, cliente_id: uuid.UUID | None, estados: list[EstadoCobro], mes_emision: str | None, anio: int | None
+    session: Session,
+    cliente_id: uuid.UUID | None,
+    estados: list[EstadoCobro],
+    mes_emision: str | None,
+    anio: int | None,
+    incluir_canceladas: bool = False,
 ) -> list[dict[str, Any]]:
     stmt = (
         select(Factura, Cliente)
         .join(Cliente, Factura.cliente_id == Cliente.id)
-        .where(_cobrable())
+        .where(_cobrable(incluir_canceladas))
     )
     if cliente_id:
         stmt = stmt.where(Factura.cliente_id == cliente_id)
@@ -248,10 +261,77 @@ def listar_facturas(
                 "saldo_insoluto": money(f.saldo_insoluto),
                 "estado_cobro": f.estado_cobro,
                 "dias_transcurridos": dias,
-                "vencida": vencida and f.saldo_insoluto > 0,
+                "vencida": vencida and f.saldo_insoluto > 0 and f.estado == EstadoFactura.timbrada,
+                "estado": f.estado,  # timbrada | cancelada | cancelacion_pendiente
             }
         )
     return filas
+
+
+# --- Estatus de cancelaciones ("Estatus de cancelaciones" en Cobranza) --------
+
+
+def cancelaciones(session: Session, consultar: bool = False) -> dict[str, Any]:
+    """Facturas desde 2026 con cancelación: aceptada (cancelada), en proceso (esperando al cliente) o
+    rechazada (el cliente no la aceptó y siguió vigente). Con `consultar`, pregunta a Facturama el
+    estatus de las que están en proceso (solo consulta: no timbra ni cancela nada; 5 min de espera
+    entre consultas de una misma factura)."""
+    from app.modules.facturacion import facturas as facturas_service
+
+    errores: dict[uuid.UUID, str] = {}
+    if consultar:
+        pendientes = session.exec(
+            select(Factura).where(
+                Factura.estado == EstadoFactura.cancelacion_pendiente,
+                Factura.fecha_emision >= COBRANZA_DESDE.astimezone(UTC),
+            )
+        ).all()
+        for f in pendientes:
+            try:
+                facturas_service.actualizar_estatus(session, f)
+            except AppError as exc:
+                session.rollback()
+                errores[f.id] = exc.message
+    stmt = (
+        select(Factura, Cliente)
+        .join(Cliente, Factura.cliente_id == Cliente.id)
+        .where(
+            Factura.fecha_emision >= COBRANZA_DESDE.astimezone(UTC),
+            Factura.estado.in_(_CANCELADAS)
+            | ((Factura.estado == EstadoFactura.timbrada) & Factura.motivo_cancelacion.is_not(None)),
+        )
+        .order_by(Factura.fecha_emision.desc())
+    )
+    items = []
+    for f, c in session.exec(stmt).all():
+        estatus = (
+            "aceptada" if f.estado == EstadoFactura.cancelada
+            else "en_proceso" if f.estado == EstadoFactura.cancelacion_pendiente
+            else "rechazada"
+        )
+        refacturada = session.get(Cliente, f.refacturada_a_id) if f.refacturada_a_id else None
+        items.append(
+            {
+                "id": f.id,
+                "folio": f"{f.serie or ''}{f.folio or ''}",
+                "origen": f.origen,
+                "cliente": c.nombre_comercial,
+                "fecha_emision": f.fecha_emision,
+                "total": money(f.total),
+                "estatus": estatus,
+                "motivo": f.motivo_cancelacion,
+                "solicitada_at": f.cancelacion_solicitada_at,
+                "cancelada_at": f.cancelada_at,
+                "consultada_at": f.estatus_consultado_at,
+                "refacturada_a": refacturada.nombre_comercial if refacturada else None,
+                "error_consulta": errores.get(f.id),
+            }
+        )
+    return {
+        "items": items,
+        "en_proceso": sum(1 for i in items if i["estatus"] == "en_proceso"),
+        "consultado": consultar,
+    }
 
 
 # --- Aplicar / revertir -----------------------------------------------------

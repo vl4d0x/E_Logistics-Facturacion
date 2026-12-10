@@ -248,3 +248,53 @@ def test_cobranza_no_cuenta_canceladas_ni_anteriores_a_2026(client: TestClient, 
     # Las facturas no se modificaron
     session.refresh(f2)
     assert f2.estado == EstadoFactura.timbrada and f2.saldo_insoluto > 0
+
+
+def test_cobranza_contar_canceladas_y_estatus_de_cancelaciones(
+    client: TestClient, session: Session, admin_user: Usuario, monkeypatch
+):
+    """Checkbox "Contar canceladas" y botón "Estatus de cancelaciones" (solo consulta, Facturama simulado)."""
+    h, c, (f1, f2, f3) = _setup(client, session, admin_user)
+    f2.estado = EstadoFactura.cancelada
+    f2.motivo_cancelacion = "02"
+    f3.estado = EstadoFactura.cancelacion_pendiente
+    f3.motivo_cancelacion = "02"
+    f3.cancelacion_solicitada_at = datetime(2026, 10, 1, tzinfo=UTC)
+    session.add(f2)
+    session.add(f3)
+    session.commit()
+
+    assert client.get(f"{API}/cobranza/clientes", headers=h).json()[0]["facturas_abiertas"] == 1
+    con = client.get(f"{API}/cobranza/clientes?incluir_canceladas=true", headers=h).json()[0]
+    assert con["facturas_abiertas"] == 3 and con["canceladas"] == 2 and con["saldo"] == "5544.00"
+    filas = client.get(f"{API}/cobranza/facturas?estado_cobro=pendiente,parcial&incluir_canceladas=true", headers=h).json()
+    assert {f["folio"]: f["estado"] for f in filas} == {
+        f"ELG{f1.folio}": "timbrada", f"ELG{f2.folio}": "cancelada", f"ELG{f3.folio}": "cancelacion_pendiente"
+    }
+    assert not any(f["vencida"] for f in filas if f["estado"] != "timbrada")
+
+    # Sin consultar: lo que ya se sabe
+    r = client.get(f"{API}/cobranza/cancelaciones", headers=h).json()
+    assert {i["folio"]: i["estatus"] for i in r["items"]} == {f"ELG{f2.folio}": "aceptada", f"ELG{f3.folio}": "en_proceso"}
+    assert r["en_proceso"] == 1
+
+    # Consultar: Facturama dice que el cliente la aceptó (solo get_cfdi; nada de timbrar ni cancelar)
+    pac = MagicMock()
+    pac.get_cfdi.return_value = {"Status": "canceled"}
+    monkeypatch.setattr(facturas_service, "FacturamaClient", lambda: pac)
+    r = client.post(f"{API}/cobranza/cancelaciones/consultar", headers=h).json()
+    pac.get_cfdi.assert_called_once_with(f3.facturama_id)
+    pac.create_cfdi.assert_not_called()
+    pac.cancel_cfdi.assert_not_called()
+    assert {i["folio"]: i["estatus"] for i in r["items"]} == {f"ELG{f2.folio}": "aceptada", f"ELG{f3.folio}": "aceptada"}
+    # Volver a consultar antes de 5 min no llama otra vez (ya no hay en proceso)
+    client.post(f"{API}/cobranza/cancelaciones/consultar", headers=h)
+    assert pac.get_cfdi.call_count == 1
+
+    # Rechazada: el cliente no aceptó y siguió vigente
+    session.refresh(f1)
+    f1.motivo_cancelacion = "02"
+    session.add(f1)
+    session.commit()
+    r = client.get(f"{API}/cobranza/cancelaciones", headers=h).json()
+    assert {i["folio"]: i["estatus"] for i in r["items"]}[f"ELG{f1.folio}"] == "rechazada"

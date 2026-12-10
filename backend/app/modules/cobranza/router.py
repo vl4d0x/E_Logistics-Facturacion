@@ -59,9 +59,23 @@ class CancelarRepIn(BaseModel):
 
 @router.get("/cobranza/clientes")
 def cobranza_clientes(
-    anio: str | None = Query(default=None, description="YYYY o 'todos'"), session: Session = Depends(get_session)
+    anio: str | None = Query(default=None, description="YYYY o 'todos'"),
+    incluir_canceladas: bool = False,
+    session: Session = Depends(get_session),
 ) -> list[dict[str, Any]]:
-    return service.resumen_clientes(session, int(anio) if anio and anio.isdigit() else None)
+    return service.resumen_clientes(session, int(anio) if anio and anio.isdigit() else None, incluir_canceladas)
+
+
+@router.get("/cobranza/cancelaciones")
+def cobranza_cancelaciones(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Facturas (desde 2026) canceladas, en proceso de cancelación o con la cancelación rechazada."""
+    return service.cancelaciones(session)
+
+
+@router.post("/cobranza/cancelaciones/consultar")
+def cobranza_consultar_cancelaciones(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Pregunta a Facturama el estatus de las que esperan al cliente. Solo consulta: no timbra ni cancela."""
+    return service.cancelaciones(session, consultar=True)
 
 
 @router.get("/cobranza/facturas")
@@ -70,10 +84,11 @@ def cobranza_facturas(
     estado_cobro: Annotated[str | None, Query(description="coma-separado: pendiente,parcial,pagada")] = None,
     mes_emision: str | None = None,
     anio: int | None = None,
+    incluir_canceladas: bool = False,
     session: Session = Depends(get_session),
 ) -> list[dict[str, Any]]:
     estados = [EstadoCobro(e) for e in estado_cobro.split(",") if e] if estado_cobro else []
-    return service.listar_facturas(session, cliente_id, estados, mes_emision, anio)
+    return service.listar_facturas(session, cliente_id, estados, mes_emision, anio, incluir_canceladas)
 
 
 @router.post("/cobranza/sugerencias")

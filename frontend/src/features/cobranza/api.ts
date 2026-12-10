@@ -9,6 +9,7 @@ export interface ClienteCobranza {
   facturas_abiertas: number;
   saldo_vencido: string;
   factura_mas_antigua: string | null;
+  canceladas?: number; // con "Contar canceladas": cuántas de las contadas están canceladas o en espera
 }
 
 export interface FacturaCobranza {
@@ -24,6 +25,30 @@ export interface FacturaCobranza {
   estado_cobro: "pendiente" | "parcial" | "pagada";
   dias_transcurridos: number;
   vencida: boolean;
+  estado?: "timbrada" | "cancelada" | "cancelacion_pendiente";
+}
+
+export interface CancelacionItem {
+  id: string;
+  folio: string;
+  origen: "app" | "facturador";
+  cliente: string;
+  fecha_emision: string | null;
+  total: string;
+  /** aceptada = cancelada · en_proceso = esperando al cliente · rechazada = el cliente no aceptó y sigue vigente */
+  estatus: "aceptada" | "en_proceso" | "rechazada";
+  motivo: string | null;
+  solicitada_at: string | null;
+  cancelada_at: string | null;
+  consultada_at: string | null;
+  refacturada_a: string | null;
+  error_consulta: string | null;
+}
+
+export interface Cancelaciones {
+  items: CancelacionItem[];
+  en_proceso: number;
+  consultado: boolean;
 }
 
 export interface FacturaCandidato {
@@ -122,16 +147,50 @@ const toastError = (title: string) => (err: unknown) =>
     message: err instanceof ApiError ? err.message : "Error inesperado",
   });
 
-export const useCobranzaClientes = () =>
-  useQuery({ queryKey: ["cobranza", "clientes"], queryFn: () => api.get<ClienteCobranza[]>("/api/v1/cobranza/clientes") });
+export const useCobranzaClientes = (incluirCanceladas = false) =>
+  useQuery({
+    queryKey: ["cobranza", "clientes", incluirCanceladas],
+    queryFn: () =>
+      api.get<ClienteCobranza[]>(`/api/v1/cobranza/clientes${incluirCanceladas ? "?incluir_canceladas=true" : ""}`),
+  });
 
-export function useCobranzaFacturas(clienteId: string | null, estados: string, mes?: string | null, anio?: string | null) {
+/** Facturas (desde 2026) con cancelación y su estatus; `consultar` pregunta a Facturama (solo lectura). */
+export function useCancelaciones(habilitado: boolean) {
+  return useQuery({
+    queryKey: ["cobranza", "cancelaciones"],
+    queryFn: () => api.get<Cancelaciones>("/api/v1/cobranza/cancelaciones"),
+    enabled: habilitado,
+  });
+}
+
+export function useConsultarCancelaciones() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<Cancelaciones>("/api/v1/cobranza/cancelaciones/consultar", {}),
+    onSuccess: (data) => {
+      client.setQueryData(["cobranza", "cancelaciones"], data);
+      client.invalidateQueries({ queryKey: ["cobranza", "clientes"] });
+      client.invalidateQueries({ queryKey: ["cobranza", "facturas"] });
+      client.invalidateQueries({ queryKey: ["facturas"] });
+    },
+    onError: toastError("No se pudo consultar el estatus"),
+  });
+}
+
+export function useCobranzaFacturas(
+  clienteId: string | null,
+  estados: string,
+  mes?: string | null,
+  anio?: string | null,
+  incluirCanceladas = false,
+) {
   const params = new URLSearchParams({ estado_cobro: estados });
   if (clienteId) params.set("cliente_id", clienteId);
   if (mes) params.set("mes_emision", mes);
   if (anio) params.set("anio", anio);
+  if (incluirCanceladas) params.set("incluir_canceladas", "true");
   return useQuery({
-    queryKey: ["cobranza", "facturas", clienteId, estados, mes, anio],
+    queryKey: ["cobranza", "facturas", clienteId, estados, mes, anio, incluirCanceladas],
     queryFn: () => api.get<FacturaCobranza[]>(`/api/v1/cobranza/facturas?${params}`),
   });
 }
