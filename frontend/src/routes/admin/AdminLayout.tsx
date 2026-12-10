@@ -2,7 +2,6 @@ import {
   IconBooks,
   IconCalendarCheck,
   IconCalendarPlus,
-  IconChartBar,
   IconCoin,
   IconFileInvoice,
   IconFileSpreadsheet,
@@ -31,12 +30,6 @@ interface NavItem {
 // que la navegación no cambie de forma cuando se construyan; hoy no tienen pantalla.
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", subtitle: "Ingresos y pendientes", to: "/admin", icon: IconLayoutDashboard },
-  {
-    label: "Estadísticas",
-    subtitle: "Panorama: cada cuántos días se le factura a cada cliente",
-    to: "/admin/estadisticas",
-    icon: IconChartBar,
-  },
   { label: "Servicios", subtitle: "Viajes, acuses y cierre", to: "/admin/servicios", icon: IconFileInvoice },
   {
     label: "Facturar con Excel",

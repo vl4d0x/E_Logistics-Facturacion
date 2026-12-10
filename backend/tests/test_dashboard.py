@@ -117,36 +117,3 @@ def test_export_con_y_sin_datos(client: TestClient, session: Session, admin_user
 def test_dashboard_requiere_admin(client: TestClient, operador_user: Usuario):
     h = _auth_headers(client, operador_user.email)
     assert client.get(f"{API}/dashboard/pendientes", headers=h).status_code == 403
-
-
-def test_frecuencia_de_facturacion_por_cliente(client: TestClient, session: Session, admin_user: Usuario, monkeypatch):
-    """Estadísticas: mediana de días entre días facturados; mismo día cuenta una vez; canceladas no cuentan."""
-    from app.modules.dashboard import estadisticas
-
-    monkeypatch.setattr(estadisticas, "hoy_mx", lambda: date(2026, 9, 25))
-    h = _auth_headers(client, admin_user.email)
-    a, b, c = _cliente(session, "Chemital"), _cliente(session, "Parautos"), _cliente(session, "Safmex")
-    n = iter(range(500, 600))
-    for dia in (1, 1, 7, 13, 21):  # huecos 6, 6, 8 → cada 6 días (el promedio diría 6.7)
-        _factura(session, a, next(n), "1000", dia)
-    cancelada = _factura(session, a, next(n), "1000", 23)
-    cancelada.estado = EstadoFactura.cancelada
-    session.add(cancelada)
-    for dia in (1, 3, 5):  # cada 2 días, pero la última fue hace 20: tarde
-        _factura(session, b, next(n), "1000", dia)
-    _factura(session, c, next(n), "1000", 10)  # una sola: esporádico
-    session.commit()
-
-    r = client.get(f"{API}/dashboard/frecuencia-clientes?desde=2026-01-01", headers=h)
-    assert r.status_code == 200, r.text
-    por = {i["cliente"]: i for i in r.json()["items"]}
-    assert [i["cliente"] for i in r.json()["items"]] == ["Parautos", "Chemital", "Safmex"]
-    assert por["Chemital"]["cada_dias"] == 6 and por["Chemital"]["facturas"] == 5
-    assert por["Chemital"]["dias_con_factura"] == 4 and por["Chemital"]["promedio_dias"] == 6.7
-    assert por["Chemital"]["dias_desde_ultima"] == 4 and por["Chemital"]["estado"] == "al_dia"
-    assert por["Parautos"]["cada_dias"] == 2 and por["Parautos"]["estado"] == "tarde"
-    assert por["Safmex"]["cada_dias"] is None and por["Safmex"]["estado"] == "esporadico"
-    assert r.json()["resumen"] == {"clientes": 3, "facturados_30_dias": 3, "tarde": 1, "inactivos": 0}
-    # Con "desde" posterior no entran las de antes
-    r = client.get(f"{API}/dashboard/frecuencia-clientes?desde=2026-09-12", headers=h).json()
-    assert {i["cliente"] for i in r["items"]} == {"Chemital"}

@@ -15,7 +15,6 @@ import { useAuth } from "../lib/useAuth";
 import type { Rol } from "../lib/auth";
 import { AdminLayout } from "../routes/admin/AdminLayout";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
-import { EstadisticasPage } from "../features/estadisticas/EstadisticasPage";
 import { UsuariosPage } from "../routes/admin/configuracion/UsuariosPage";
 import { HistorialPage } from "../features/historial/HistorialPage";
 import { FacturasPage } from "../features/facturas/FacturasPage";
@@ -68,7 +67,6 @@ export function AppRouter() {
           <Route path="servicios/:id/facturar" element={<FacturarPage />} />
           <Route path="facturar-excel" element={<FacturarExcelPage />} />
           <Route path="facturar-pasados" element={<FacturarPasadosPage />} />
-          <Route path="estadisticas" element={<EstadisticasPage />} />
           <Route path="registrar-pasados" element={<ServicioFormPage pasado />} />
           <Route path="historial" element={<HistorialPage />} />
           <Route path="facturas" element={<FacturasPage />} />

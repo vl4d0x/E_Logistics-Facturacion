@@ -11,7 +11,7 @@ from app.core.db import get_session
 from app.core.deps import require_role
 from app.core.models import utcnow
 from app.modules.auth.models import RolUsuario
-from app.modules.dashboard import estadisticas, exportar, service
+from app.modules.dashboard import exportar, service
 
 router = APIRouter(dependencies=[Depends(require_role(RolUsuario.admin))])
 
@@ -30,12 +30,6 @@ def ingresos(anio: int | None = None, mes: int | None = None, session: Session =
 @router.get("/dashboard/por-cobrar")
 def por_cobrar(anio: str | None = None, limit: int | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
     return service.por_cobrar(session, anio, limit)
-
-
-@router.get("/dashboard/frecuencia-clientes")
-def frecuencia_clientes(desde: date | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Estadísticas: cada cuántos días se le factura a cada cliente (mediana entre días facturados)."""
-    return estadisticas.frecuencia_por_cliente(session, desde)
 
 
 @router.get("/dashboard/cancelaciones-en-espera")

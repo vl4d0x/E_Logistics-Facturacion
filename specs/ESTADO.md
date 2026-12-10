@@ -427,20 +427,11 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - Prueba: `test_cobranza_contar_canceladas_y_estatus_de_cancelaciones` (Facturama simulado; verifica que no se llama
   `create_cfdi` ni `cancel_cfdi`).
 
-**9 dic 2026 — Estadísticas: frecuencia de facturación por cliente** (menú "Estadísticas", `/admin/estadisticas`,
-`features/estadisticas/`, `GET /dashboard/frecuencia-clientes?desde=`, `dashboard/estadisticas.py`)
-- "Cada cuántos días se le factura" = **mediana** de días entre **días con factura** (dos el mismo día cuentan una vez),
-  solo vigentes (`timbrada` + `cancelacion_pendiente`), app y Facturador. Con el reporte real (2026): CHEMITAL, FARMABIOT
-  y LESAFFRE cada 6 días, PARAUTOS 8, AERZEN 12; el promedio engaña (LESAFFRE 10.7) por eso la mediana.
-- Estado: `inactivo` > 90 días sin factura · `esporadico` < 3 días facturados (sin frecuencia, van en una línea aparte)
-  · `tarde` lleva más de max(2×frecuencia, frecuencia+7) días · `al_dia`.
-- Gráfica (HTML, sin librerías): por cliente, barra azul `#2f6fdd` = cada cuántos días y punto naranja `#f47230` = días
-  desde la última (un solo eje en días, tope = 2.5× la mayor frecuencia; los que no caben se quedan en el borde con su
-  número). Colores validados con el script del skill de dataviz (el naranja tiene contraste 2.9:1, por eso siempre lleva
-  su número y hay "Ver tabla"). Tooltip por cliente, 4 tiles, periodo Este año / 90 días / 12 meses / Todo. En ≤640 px
-  cada cliente va en dos renglones.
-- Probado con Playwright (Chrome del sistema; el Chromium de Playwright no estaba descargado) sobre Postgres en Docker con
-  el reporte del Facturador importado, 1280 y 390 px. Prueba: `test_frecuencia_de_facturacion_por_cliente`.
+**9 dic 2026 — Estadísticas: se hizo y se quitó** · Vlad pidió una gráfica de "frecuencia por cliente" (cada cuántos
+días se le factura) en un apartado "Estadísticas"; se construyó (`acb5fd2`) y **no le gustó**: se revirtió completo
+(menú, página y endpoint). Dijo que pronto se añadirán otras estadísticas. Si se retoma, el código está en `acb5fd2`.
+Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan cada ~6 días, PARAUTOS ~8, AERZEN ~12
+(mediana entre días facturados; el promedio se infla con huecos largos).
 
 ## 3. Pendientes conocidos
 
