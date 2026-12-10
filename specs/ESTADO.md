@@ -410,6 +410,14 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
   `test_refacturar_a_rental_valida_antes_de_cancelar`; migración `0022` subida/bajada/subida en Postgres 16 (Docker).
   **No se probó en producción ni en el navegador.**
 
+**9 dic 2026 — Cobranza solo cuenta vigentes desde 2026** (`cobranza.service._cobrable`, `COBRANZA_DESDE`)
+- Resumen por cliente, listas Por cobrar / Pagadas y las facturas que se proponen al registrar un pago solo toman
+  facturas `timbrada` (no canceladas ni en espera de cancelarse) con `fecha_emision` ≥ 1 ene 2026 (hora de México).
+  Es solo un filtro de lectura: **no se modifica ninguna factura** (las de antes de 2026 siguen con su saldo en la
+  base). El widget de saldos por cliente del dashboard usa el mismo resumen, así que también cambia; los ingresos del
+  dashboard no se tocaron. Vlad insistió: **nada de timbrar ni generar REP** para esto.
+- Prueba: `test_cobranza_no_cuenta_canceladas_ni_anteriores_a_2026`.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

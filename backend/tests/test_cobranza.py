@@ -225,3 +225,26 @@ def test_listados_por_cobrar_y_pagos(client: TestClient, session: Session, admin
 def test_cobranza_requiere_admin(client: TestClient, operador_user: Usuario):
     h = _auth_headers(client, operador_user.email)
     assert client.get(f"{API}/cobranza/clientes", headers=h).status_code == 403
+
+
+def test_cobranza_no_cuenta_canceladas_ni_anteriores_a_2026(client: TestClient, session: Session, admin_user: Usuario):
+    """Vlad, 9 dic 2026: en Cobranza solo cuentan las vigentes emitidas desde 2026 (no se timbra ni se toca nada)."""
+    h, c, (f1, f2, f3) = _setup(client, session, admin_user)
+    # 31 dic 2025 a las 23:00 en México (= 1 ene 2026 05:00 UTC): sigue siendo de 2025
+    f2.fecha_emision = datetime(2026, 1, 1, 5, tzinfo=UTC)
+    f3.estado = EstadoFactura.cancelada
+    session.add(f2)
+    session.add(f3)
+    session.commit()
+
+    clientes = client.get(f"{API}/cobranza/clientes", headers=h).json()
+    assert clientes[0]["facturas_abiertas"] == 1 and clientes[0]["saldo"] == "1848.00"
+    assert client.get(f"{API}/cobranza/clientes?anio=2025", headers=h).json() == []
+    ids = [f["id"] for f in client.get(f"{API}/cobranza/facturas?estado_cobro=pendiente,parcial", headers=h).json()]
+    assert ids == [str(f1.id)]
+    # Tampoco se proponen al registrar un pago
+    s = client.post(f"{API}/cobranza/sugerencias", json={"cliente_id": str(c.id), "monto": "1848.00"}, headers=h).json()
+    assert s["saldo_total_cliente"] == "1848.00"
+    # Las facturas no se modificaron
+    session.refresh(f2)
+    assert f2.estado == EstadoFactura.timbrada and f2.saldo_insoluto > 0

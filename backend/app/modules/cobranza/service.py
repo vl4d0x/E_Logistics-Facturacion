@@ -33,6 +33,15 @@ log = logging.getLogger(__name__)
 _MX = ZoneInfo("America/Mexico_City")
 _CENTAVO = Decimal("0.01")
 
+# Cobranza solo lleva facturas vigentes (timbradas, ni canceladas ni en espera de cancelarse)
+# emitidas desde 2026: las anteriores no se cuentan aunque tengan saldo (Vlad, 9 dic 2026).
+COBRANZA_DESDE = datetime(2026, 1, 1, tzinfo=_MX)
+
+
+def _cobrable():
+    """Condición SQL de las facturas que cuentan en Cobranza."""
+    return (Factura.estado == EstadoFactura.timbrada) & (Factura.fecha_emision >= COBRANZA_DESDE.astimezone(UTC))
+
 
 def money(valor: Decimal | None) -> str | None:
     return None if valor is None else f"{Decimal(valor):.2f}"
@@ -119,7 +128,7 @@ def facturas_abiertas(session: Session, cliente_id: uuid.UUID) -> list[Factura]:
             select(Factura)
             .where(
                 Factura.cliente_id == cliente_id,
-                Factura.estado == EstadoFactura.timbrada,
+                _cobrable(),
                 Factura.metodo_pago == "PPD",
                 Factura.saldo_insoluto > 0,
             )
@@ -179,7 +188,7 @@ def resumen_clientes(session: Session, anio: int | None) -> list[dict[str, Any]]
     stmt = (
         select(Factura, Cliente)
         .join(Cliente, Factura.cliente_id == Cliente.id)
-        .where(Factura.estado == EstadoFactura.timbrada, Factura.saldo_insoluto > 0)
+        .where(_cobrable(), Factura.saldo_insoluto > 0)
     )
     for f, c in session.exec(stmt).all():
         if anio and f.fecha_emision and a_hora_mx(f.fecha_emision).year != anio:
@@ -213,7 +222,7 @@ def listar_facturas(
     stmt = (
         select(Factura, Cliente)
         .join(Cliente, Factura.cliente_id == Cliente.id)
-        .where(Factura.estado == EstadoFactura.timbrada)
+        .where(_cobrable())
     )
     if cliente_id:
         stmt = stmt.where(Factura.cliente_id == cliente_id)
