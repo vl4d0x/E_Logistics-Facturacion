@@ -22,6 +22,8 @@ export function RefacturarAClienteModal({
 }) {
   const refacturar = useRefacturarACliente(factura.id);
   const vieja = `${factura.serie ?? ""}${factura.folio ?? ""}`;
+  // Refacturada con la versión anterior: la cancelación ya se pidió y quedó esperando al cliente.
+  const yaSolicitada = factura.estado === "cancelacion_pendiente";
 
   function confirmar() {
     if (!cliente) return;
@@ -69,21 +71,31 @@ export function RefacturarAClienteModal({
   return (
     <Modal opened={cliente !== null} onClose={onClose} title={`Refacturar a ${cliente?.nombre ?? ""}`} centered>
       <Stack>
-        <Text size="sm">
-          Se cancela la factura {vieja} de <b>{factura.cliente_nombre}</b> por <b>{pesos(factura.total)}</b> (motivo
-          02), se timbra una nueva a <b>{cliente?.nombre}</b> y se le envía por correo. El total puede cambiar si el
-          régimen fiscal es distinto.
-        </Text>
-        <Text size="sm" c="dimmed">
-          No se espera a que {factura.cliente_nombre} acepte la cancelación (con más de $1,000 puede tardar): la nueva
-          se timbra y envía de inmediato.
-        </Text>
+        {yaSolicitada ? (
+          <Text size="sm">
+            La cancelación de {vieja} ({pesos(factura.total)}) ya se pidió y sigue esperando a{" "}
+            <b>{factura.cliente_nombre}</b>. Se timbra ya la factura nueva a <b>{cliente?.nombre}</b> y se le envía por
+            correo; la cancelación de {vieja} sigue su curso.
+          </Text>
+        ) : (
+          <>
+            <Text size="sm">
+              Se cancela la factura {vieja} de <b>{factura.cliente_nombre}</b> por <b>{pesos(factura.total)}</b> (motivo
+              02), se timbra una nueva a <b>{cliente?.nombre}</b> y se le envía por correo. El total puede cambiar si el
+              régimen fiscal es distinto.
+            </Text>
+            <Text size="sm" c="dimmed">
+              No se espera a que {factura.cliente_nombre} acepte la cancelación (con más de $1,000 puede tardar): la
+              nueva se timbra y envía de inmediato.
+            </Text>
+          </>
+        )}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose} disabled={refacturar.isPending}>
             Volver
           </Button>
           <Button color="red" loading={refacturar.isPending} onClick={confirmar}>
-            Cancelar, timbrar y enviar
+            {yaSolicitada ? "Timbrar y enviar" : "Cancelar, timbrar y enviar"}
           </Button>
         </Group>
       </Stack>

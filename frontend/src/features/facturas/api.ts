@@ -45,6 +45,7 @@ export interface FacturaDetalle extends FacturaResumen {
   /** Otras razones sociales del mismo cliente a las que se puede refacturar (AERZEN → AERZEN RENTAL). */
   refacturar_a: { id: string; nombre: string }[];
   refacturar_cliente_pendiente: string | null;
+  refacturar_cliente_pendiente_id: string | null;
   /** Refacturada a otra razón social: la nueva ya se timbró aunque esta siga en espera de cancelarse. */
   refacturada_a: string | null;
 }

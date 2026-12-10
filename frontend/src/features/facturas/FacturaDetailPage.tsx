@@ -134,6 +134,17 @@ export function FacturaDetailPage() {
               >
                 Actualizar estatus
               </Button>
+              {f.refacturar_cliente_pendiente_id && f.refacturar_cliente_pendiente && !f.refacturada_a && (
+                <Button
+                  size="xs"
+                  color="orange"
+                  onClick={() =>
+                    setOtroCliente({ id: f.refacturar_cliente_pendiente_id!, nombre: f.refacturar_cliente_pendiente! })
+                  }
+                >
+                  Timbrar y enviar ya a {f.refacturar_cliente_pendiente}
+                </Button>
+              )}
             </Group>
           </Alert>
         )}

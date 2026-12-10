@@ -211,14 +211,16 @@ def refacturar_a_cliente(
 
     factura = svc.get_factura(session, factura_id)
     texto = historial.describir_factura(session, factura)
+    ya_solicitada = factura.estado == EstadoFactura.cancelacion_pendiente  # su cancelación ya está en el historial
     factura = svc.refacturar_a_cliente(session, factura, body.cliente_id, user)
     destino = svc._nombre_cliente(session, str(body.cliente_id))
-    texto += f" · motivo 02 para refacturar a {destino}"
-    if factura.estado == EstadoFactura.cancelacion_pendiente:
-        texto += " (pendiente de aceptación del cliente; la nueva se timbró sin esperar)"
-    historial.registrar(
-        session, user, FACTURA_CANCELADA, texto, servicio_id=factura.servicio_id, factura_id=factura.id
-    )
+    if not ya_solicitada:
+        texto_cancelada = f"{texto} · motivo 02 para refacturar a {destino}"
+        if factura.estado == EstadoFactura.cancelacion_pendiente:
+            texto_cancelada += " (pendiente de aceptación del cliente; la nueva se timbró sin esperar)"
+        historial.registrar(
+            session, user, FACTURA_CANCELADA, texto_cancelada, servicio_id=factura.servicio_id, factura_id=factura.id
+        )
 
     nueva: Factura | None = None
     timbrado_error: str | None = None

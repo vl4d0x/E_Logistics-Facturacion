@@ -399,6 +399,11 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - ⚠️ Si el cliente **rechaza** la cancelación, las dos facturas quedan vigentes ante el SAT: la vieja vuelve a
   `timbrada` (con `refacturada_a_id`) y hay que cancelarla otra vez a mano.
 - El correo de una factura va al cliente de la factura (`factura.cliente_id`), no al cliente actual del servicio.
+- **Las refacturadas con la versión anterior** (en espera, con `refacturar_folios["cliente_id"]`): botón "Timbrar y
+  enviar ya a <cliente>" en el aviso de cancelación en espera (detalle de factura y Facturar pasados → Timbradas). Usa el
+  mismo endpoint, **sin volver a cancelar** (`refacturar_cliente_pendiente_id` en el detalle). Caso real: la factura
+  `448ce24f…` se refacturó a AERZEN RENTAL el 9 dic a las 20:39 (México), 10 min antes del deploy de `bcb23bb`, y quedó
+  esperando a AERZEN sin timbrar la nueva. Prueba: `test_refacturar_a_rental_la_que_quedo_en_espera_con_la_version_anterior`.
 - UI: modal compartido `RefacturarAClienteModal` (detalle de factura y Facturar pasados → factura abierta →
   "Refacturar a …"). Avisa si se timbró y envió, si se timbró pero no se envió, o si no se pudo timbrar (lleva a Facturar).
 - Pruebas: `test_refacturar_a_otra_razon_social_timbra_y_envia`, `test_refacturar_a_rental_sin_esperar_a_que_acepten_la_cancelacion`,

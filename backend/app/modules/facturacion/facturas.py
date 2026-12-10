@@ -217,6 +217,7 @@ def detalle(session: Session, factura: Factura) -> dict:
         "refacturar_folios": (factura.refacturar_folios or {}).get("folios") or None,
         "refacturar_cliente_pendiente": _nombre_cliente(session, (factura.refacturar_folios or {}).get("cliente_id")),
         "refacturada_a": _nombre_cliente(session, factura.refacturada_a_id),
+        "refacturar_cliente_pendiente_id": (factura.refacturar_folios or {}).get("cliente_id"),
         "refacturar_a": [
             {"id": x.id, "nombre": x.nombre_comercial} for x in clientes_relacionados(session, c)
         ] if factura.origen == "app" and factura.servicio_id else [],
@@ -401,7 +402,14 @@ def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UU
     exigir_de_la_app(factura, "refactúrala")
     if factura.servicio_id is None:
         raise AppError("conflict", "La factura no tiene servicio", 409)
-    if factura.estado != EstadoFactura.timbrada:
+    # Refacturadas con la versión anterior (antes del 9 dic): quedaron en espera de que el cliente
+    # aceptara la cancelación, con el cambio de razón social guardado. Se timbra ya sin volver a cancelar.
+    ya_solicitada = (
+        factura.estado == EstadoFactura.cancelacion_pendiente
+        and factura.refacturada_a_id is None
+        and (factura.refacturar_folios or {}).get("cliente_id") == str(cliente_id)
+    )
+    if factura.estado != EstadoFactura.timbrada and not ya_solicitada:
         raise AppError("conflict", "Solo se puede refacturar una factura timbrada", 409)
     servicio = session.get(Servicio, factura.servicio_id)
     actual = session.get(Cliente, servicio.cliente_id)
@@ -434,7 +442,8 @@ def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UU
             details=[{"field": c.campo or "_", "issue": c.regla} for c in errores],
         )
 
-    factura = cancelar(session, factura, "02")
+    if not ya_solicitada:
+        factura = cancelar(session, factura, "02")
     servicio = session.get(Servicio, factura.servicio_id)
     servicio.cliente_id = cliente_id
     servicio.estado_facturacion = EstadoFacturacion.pendiente  # listo para timbrar a la nueva razón social

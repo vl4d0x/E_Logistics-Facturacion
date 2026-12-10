@@ -618,3 +618,35 @@ def test_refacturar_a_rental_valida_antes_de_cancelar(client: TestClient, admin_
     pac.cancel_cfdi.assert_not_called()
     assert client.get(f"{API}/facturas/{factura['id']}", headers=h).json()["estado"] == "timbrada"
     assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] != rental["id"]
+
+
+def test_refacturar_a_rental_la_que_quedo_en_espera_con_la_version_anterior(
+    client: TestClient, session, admin_user: Usuario, monkeypatch
+):
+    """Refacturada antes del 9 dic: quedó en espera con el cambio guardado. Se timbra y envía ya, sin volver a cancelar."""
+    from app.modules.facturacion.models import EstadoFactura, Factura
+
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac, padre_id, rental, enviado = _preparar_refacturar_a_rental(client, h, monkeypatch)
+    f = session.get(Factura, uuid.UUID(factura["id"]))
+    f.estado = EstadoFactura.cancelacion_pendiente
+    f.refacturar_folios = {"usuario_id": str(admin_user.id), "folios": {}, "cliente_id": rental["id"]}
+    session.add(f)
+    session.commit()
+
+    detalle = client.get(f"{API}/facturas/{factura['id']}", headers=h).json()
+    assert detalle["refacturar_cliente_pendiente_id"] == rental["id"]
+    r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
+    assert r.status_code == 200, r.text
+    res = r.json()
+    pac.cancel_cfdi.assert_not_called()
+    assert res["estado"] == "cancelacion_pendiente" and res["refacturada_a"] == "Chemital Rental"
+    assert res["nueva"]["cliente_id"] == rental["id"] and res["nueva"]["enviado_at"] is not None
+    assert enviado.call_args.args[0]["to"][0] == "cxp@rental.mx"
+    s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
+    assert s["cliente"]["id"] == rental["id"] and s["factura_vigente"]["id"] == res["nueva"]["id"]
+    # Cuando Chemital acepte, no se vuelve a mover nada
+    pac.get_cfdi.return_value = {"Status": "canceled"}
+    assert client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h).json()["estado"] == "cancelada"
+    s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
+    assert s["estado_facturacion"] == "facturado" and s["factura_vigente"]["id"] == res["nueva"]["id"]
