@@ -433,6 +433,18 @@ días se le factura) en un apartado "Estadísticas"; se construyó (`acb5fd2`) y
 Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan cada ~6 días, PARAUTOS ~8, AERZEN ~12
 (mediana entre días facturados; el promedio se infla con huecos largos).
 
+**9 dic 2026 — Estadísticas: facturas por mes contra monto facturado** (menú "Estadísticas", `/admin/estadisticas`,
+`features/estadisticas/`, `GET /dashboard/estadisticas/facturas-por-mes?meses=12|0`, `dashboard/estadisticas.py`)
+- Pregunta: "¿cobramos más o menos por viaje?". Promedio por factura = subtotal (sin IVA) / facturas del mes; vigentes
+  con monto, app + Facturador (sin canceladas ni la vieja de una refacturada en espera). Mes en curso tenue y fuera del
+  promedio del periodo. Aviso fijo: no considera km ni unidades (lo pidió Vlad).
+- Gráfica principal: barras por mes azul `#2f6fdd` (arriba del promedio) / naranja `#f47230` (abajo) + línea punteada
+  del promedio. Dos chicas en gris: facturas por mes y facturado por mes (cada una su eje; nunca doble eje). Etiquetas
+  directas solo en el último mes completo y el más alto; tooltip por mes. Tiles: último mes completo vs promedio.
+- Con el reporte real: oct 2026 = 106 facturas (máximo) a ~$4,200 c/u, abajo del promedio (~$5,090): el caso que
+  quería ver Vlad. Probado con Playwright (Chrome del sistema) en 1280/390 px con el reporte importado en Postgres local.
+- Prueba: `test_estadisticas_facturas_por_mes_contra_facturado`.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

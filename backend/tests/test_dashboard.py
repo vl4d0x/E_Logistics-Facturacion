@@ -117,3 +117,44 @@ def test_export_con_y_sin_datos(client: TestClient, session: Session, admin_user
 def test_dashboard_requiere_admin(client: TestClient, operador_user: Usuario):
     h = _auth_headers(client, operador_user.email)
     assert client.get(f"{API}/dashboard/pendientes", headers=h).status_code == 403
+
+
+def test_estadisticas_facturas_por_mes_contra_facturado(client: TestClient, session: Session, admin_user: Usuario, monkeypatch):
+    """Promedio por factura de cada mes (subtotal / facturas); canceladas no cuentan; el mes en curso no entra al promedio."""
+    from datetime import UTC, datetime
+
+    from app.modules.dashboard import estadisticas
+
+    monkeypatch.setattr(estadisticas, "hoy_mx", lambda: date(2026, 10, 15))
+    h = _auth_headers(client, admin_user.email)
+    c = _cliente(session)
+    n = iter(range(700, 800))
+
+    def factura(mes: int, dia: int, subtotal: str):
+        f = _factura(session, c, next(n), subtotal, 1)
+        f.fecha_emision = datetime(2026, mes, dia, 18, tzinfo=UTC)
+        session.add(f)
+        session.commit()
+        return f
+
+    factura(8, 3, "5000"); factura(8, 20, "5000")  # agosto: 2 × $5,000
+    for _ in range(4):
+        factura(9, 10, "2500")  # septiembre: más facturas, mismo dinero → $2,500 c/u
+    cancelada = factura(9, 11, "9000")
+    cancelada.estado = EstadoFactura.cancelada
+    session.add(cancelada)
+    session.commit()
+    factura(10, 2, "7000")  # octubre (en curso)
+
+    r = client.get(f"{API}/dashboard/estadisticas/facturas-por-mes?meses=3", headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [(i["mes"], i["facturas"], i["facturado"], i["promedio"], i["en_curso"]) for i in d["items"]] == [
+        ("2026-08", 2, "10000.00", "5000.00", False),
+        ("2026-09", 4, "10000.00", "2500.00", False),
+        ("2026-10", 1, "7000.00", "7000.00", True),
+    ]
+    assert d["promedio_periodo"] == "3333.33"  # 20,000 / 6 (sin octubre)
+    assert d["facturas_promedio_mes"] == 3 and d["facturado_promedio_mes"] == "10000.00"
+    # meses=0: desde la primera factura (agosto)
+    assert client.get(f"{API}/dashboard/estadisticas/facturas-por-mes?meses=0", headers=h).json()["items"][0]["mes"] == "2026-08"
