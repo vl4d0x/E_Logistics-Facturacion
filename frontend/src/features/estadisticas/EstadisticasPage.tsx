@@ -74,7 +74,7 @@ export function EstadisticasPage() {
   return (
     <Stack gap="md">
       <Group justify="space-between" gap="sm">
-        <Text fw={600}>Facturas vs monto facturado</Text>
+        <Text fw={600}>Promedio facturado por factura</Text>
         <SegmentedControl
           value={meses}
           onChange={setMeses}
