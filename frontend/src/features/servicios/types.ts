@@ -153,6 +153,25 @@ export interface ServicioListItem {
   subtotal: number | null;
   peso_total_kg?: number;
   sin_carta_porte?: boolean;
+  // Factura vigente (vista "facturados"): para la pestaña Timbradas de Facturar pasados.
+  factura_id?: string | null;
+  factura_folio?: string | null;
+  factura_estado?: string | null;
+  factura_total?: string | null;
+  factura_enviado_at?: string | null;
+  factura_destinatarios?: string[] | null;
+  factura_envio_error?: string | null;
+  /** Mismo destino 1 o 2 días antes o después (vistas de Facturar pasados). */
+  similares?: ServicioSimilar[];
+}
+
+export interface ServicioSimilar {
+  servicio_id: string;
+  numero: number;
+  fecha: string;
+  dias: number;
+  facturado: boolean;
+  destinos: string[];
 }
 
 export interface Conteos {

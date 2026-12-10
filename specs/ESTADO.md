@@ -365,6 +365,26 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
 - Probado con Playwright (Postgres en Docker): dos servicios seguidos del 30/11, quedan terminados a las 9:00/10:00 de
   ese día y aparecen en Facturar pasados; 390 px.
 
+**9 dic 2026 — Facturar pasados: pestaña Timbradas, "Error de folio" y servicios similares**
+- Pestañas **Por facturar | Timbradas** (`SegmentedControl`). Timbradas = `GET /servicios?vista=facturados`; el item
+  trae ahora la factura vigente (`factura_id`, `factura_folio`, `factura_estado`, `factura_total`,
+  `factura_enviado_at`, `factura_destinatarios`, `factura_envio_error`). Columna **Envío**: Enviada / Sin enviar /
+  Sin enviar (prueba) / Falló / Cancelación en espera; con el mouse encima dice a quién y cuándo se envió.
+- **Error de folio** (al abrir una factura timbrada, en las dos pestañas): por destino se escribe el folio correcto
+  → `POST /facturas/{id}/refacturar` (motivo 02) y, si quedó cancelada al momento, timbra la nueva ahí mismo
+  (`POST /servicios/{id}/facturar`) y muestra su PDF para enviarla. Si la cancelación queda en espera del cliente,
+  avisa; el folio se pone al aceptarse y la nueva se timbra desde Por facturar. Si cancela pero la nueva no se puede
+  timbrar, pasa a Por facturar con el servicio abierto para completarlo.
+- Refacturar ahora también cambia el folio viejo por el nuevo en un **concepto escrito a mano**
+  (`_aplicar_folios_refacturar`); antes la factura nueva salía con el folio viejo en el texto.
+- **Servicios similares**: en las dos pestañas, badge amarillo "Similar el dd/mm" junto a la ruta cuando otro servicio
+  no cancelado va al mismo destino 1 o 2 días antes o después (`servicios_similares`, `DIAS_SERVICIO_SIMILAR=2`,
+  campo `similares` del item; solo en las vistas `pasados` y `facturados`). El tooltip dice número, fecha, cuántos
+  días, destino y si ya está facturado.
+- Pruebas: `test_refacturar_cambia_el_folio_viejo_en_el_concepto_escrito_a_mano`,
+  `test_pasados_avisa_servicio_similar_mismo_destino_dos_dias`. **No se probó en el navegador ni en producción.**
+  `test_obtener_facturacion_precargada` y `test_facturar_sin_credenciales_…` ya fallaban en master en esta PC.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

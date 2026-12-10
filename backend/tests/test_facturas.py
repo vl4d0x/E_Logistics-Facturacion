@@ -441,6 +441,42 @@ def test_refacturar_con_otro_folio_cancela_y_cambia_el_folio(client: TestClient,
     assert client.get(f"{API}/servicios/{servicio['id']}/validar", headers=h).json()["ok"] is True
 
 
+def test_refacturar_cambia_el_folio_viejo_en_el_concepto_escrito_a_mano(
+    client: TestClient, session, admin_user: Usuario, monkeypatch
+):
+    """"Error de folio" en Facturar pasados: el concepto editado a mano trae el folio viejo."""
+    import uuid as _uuid
+
+    from app.modules.servicios.models import Servicio
+
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac = _timbrar(client, h, monkeypatch)
+    entrega = servicio["viajes"][1]["id"]
+    viejo = _folios(client, h, servicio["id"])[entrega][0]
+    s = session.get(Servicio, _uuid.UUID(servicio["id"]))
+    s.descripcion_concepto = f"Flete local REF: {viejo}"
+    session.add(s)
+    session.commit()
+
+    # La lista de Timbradas trae la factura vigente
+    fila = next(
+        i for i in client.get(f"{API}/servicios?vista=facturados", headers=h).json()["items"] if i["id"] == servicio["id"]
+    )
+    assert fila["factura_id"] == factura["id"] and fila["factura_estado"] == "timbrada"
+    assert fila["factura_enviado_at"] is None and fila["factura_total"] is not None
+
+    pac.cancel_cfdi.return_value = {"Status": "canceled"}
+    r = client.post(
+        f"{API}/facturas/{factura['id']}/refacturar",
+        json={"cambios": [{"viaje_id": entrega, "folio": "NUEVO-99"}]},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    session.expire_all()
+    assert session.get(Servicio, _uuid.UUID(servicio["id"])).descripcion_concepto == "Flete local REF: NUEVO-99"
+    assert _folios(client, h, servicio["id"]) == {entrega: ["NUEVO-99"]}
+
+
 def test_refacturar_en_espera_aplica_el_folio_al_aceptarse(client: TestClient, admin_user: Usuario, monkeypatch):
     h = _auth_headers(client, admin_user.email)
     servicio, factura, pac = _timbrar(client, h, monkeypatch)

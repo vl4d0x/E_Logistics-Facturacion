@@ -19,8 +19,17 @@ import {
   TextInput,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconAlertTriangle, IconCheck, IconExternalLink, IconFileUpload, IconMail, IconX } from "@tabler/icons-react";
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconExternalLink,
+  IconFileUpload,
+  IconMail,
+  IconPencil,
+  IconX,
+} from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { TotalConIva } from "../../components/TotalConIva";
 import { ApiError } from "../../lib/api";
@@ -35,7 +44,7 @@ import {
   useTerminarConFecha,
 } from "../facturacion/api";
 import { MercanciasEditable } from "../facturacion/components/EdicionFacturar";
-import { useEnviarFactura, useFactura, usePdfFactura } from "../facturas/api";
+import { useEnviarFactura, useFactura, usePdfFactura, useRefacturar, type FacturaDetalle } from "../facturas/api";
 import { useSinAcuse } from "../registroExcel/api";
 import { useAgregarAcuseArchivo } from "../servicios/api";
 
@@ -60,19 +69,39 @@ export function PanelPasado({
   fecha,
   facturaId,
   onFacturada,
+  onCancelada,
   onCerrar,
 }: {
   servicioId: string;
   fecha: string;
   facturaId: string | null;
   onFacturada: (facturaId: string) => void;
+  /** "Error de folio" canceló la factura pero la nueva no se pudo timbrar: hay que completarla. */
+  onCancelada: () => void;
   onCerrar: () => void;
 }) {
-  if (facturaId) return <FacturaTimbrada facturaId={facturaId} onCerrar={onCerrar} />;
+  if (facturaId)
+    return (
+      <FacturaTimbrada
+        facturaId={facturaId}
+        servicioId={servicioId}
+        onFacturada={onFacturada}
+        onCancelada={onCancelada}
+        onCerrar={onCerrar}
+      />
+    );
   return <Captura servicioId={servicioId} fecha={fecha} onFacturada={onFacturada} />;
 }
 
-function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha: string; onFacturada: (id: string) => void }) {
+function Captura({
+  servicioId,
+  fecha,
+  onFacturada,
+}: {
+  servicioId: string;
+  fecha: string;
+  onFacturada: (id: string) => void;
+}) {
   const { data: d, refetch } = useFacturacionDetalle(servicioId);
   const actualizar = useActualizarFacturacion(servicioId);
   const guardarFolio = useGuardarFolio(servicioId);
@@ -108,7 +137,11 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
   }
 
   function guardarSubtotal() {
-    if (subtotalActual != null && subtotalActual > 0 && String(subtotalActual) !== String(Number(d!.montos?.subtotal))) {
+    if (
+      subtotalActual != null &&
+      subtotalActual > 0 &&
+      String(subtotalActual) !== String(Number(d!.montos?.subtotal))
+    ) {
       actualizar.mutate({ subtotal: subtotalActual });
     }
   }
@@ -121,7 +154,11 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
       const bloqueo = fresco?.validacion.checks.find((c) => c.nivel === "error");
       if (!fresco?.montos || bloqueo) {
         setConfirmar(false);
-        notifications.show({ color: "red", title: "Falta algo", message: bloqueo?.mensaje ?? "Revisa el precio" });
+        notifications.show({
+          color: "red",
+          title: "Falta algo",
+          message: bloqueo?.mensaje ?? "Revisa el precio",
+        });
         return;
       }
       const res = await facturar.mutateAsync(fresco.montos.total);
@@ -167,7 +204,10 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
                           disabled={sinAcuse.isPending}
                           onChange={(e) =>
                             sinAcuse.mutate(
-                              { viajeId: u.viaje_id, sinAcuse: e.currentTarget.checked },
+                              {
+                                viajeId: u.viaje_id,
+                                sinAcuse: e.currentTarget.checked,
+                              },
                               { onSuccess: () => void refrescarConcepto() },
                             )
                           }
@@ -187,7 +227,10 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
                             onBlur={(e) => {
                               const v = e.currentTarget.value.trim();
                               if (v !== folioDe(u.viaje_id))
-                                guardarFolio.mutate({ viajeId: u.viaje_id, folio: v }, { onSuccess: () => void refrescarConcepto() });
+                                guardarFolio.mutate(
+                                  { viajeId: u.viaje_id, folio: v },
+                                  { onSuccess: () => void refrescarConcepto() },
+                                );
                             }}
                           />
                         )}
@@ -196,7 +239,8 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
                             <FileButton
                               accept="application/pdf"
                               onChange={(file) =>
-                                file && subirAcuse.mutate({ viajeId: u.viaje_id, file }, { onSuccess: () => void refetch() })
+                                file &&
+                                subirAcuse.mutate({ viajeId: u.viaje_id, file }, { onSuccess: () => void refetch() })
                               }
                             >
                               {(props) => (
@@ -237,7 +281,11 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
                   label="Factura sin Carta Porte"
                   checked={!!d.sin_carta_porte}
                   disabled={actualizar.isPending}
-                  onChange={(e) => actualizar.mutate({ sin_carta_porte: e.currentTarget.checked })}
+                  onChange={(e) =>
+                    actualizar.mutate({
+                      sin_carta_porte: e.currentTarget.checked,
+                    })
+                  }
                 />
                 {!d.sin_carta_porte && (
                   <MercanciasEditable
@@ -287,7 +335,11 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
               </Stack>
             </Paso>
 
-            <Paso n={4} titulo="Concepto" listo={!errores.some((c) => c.campo === "concepto" && !REGLAS_ACUSE.includes(c.regla))}>
+            <Paso
+              n={4}
+              titulo="Concepto"
+              listo={!errores.some((c) => c.campo === "concepto" && !REGLAS_ACUSE.includes(c.regla))}
+            >
               <Stack gap={4} pl={24}>
                 <Textarea
                   autosize
@@ -296,7 +348,10 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
                   value={textoConcepto}
                   onChange={(e) => setDescripcion(e.currentTarget.value)}
                   onBlur={() => {
-                    if (textoConcepto !== d.concepto.descripcion) actualizar.mutate({ descripcion_concepto: textoConcepto });
+                    if (textoConcepto !== d.concepto.descripcion)
+                      actualizar.mutate({
+                        descripcion_concepto: textoConcepto,
+                      });
                   }}
                 />
                 {!d.concepto.descripcion_autogenerada && (
@@ -342,7 +397,8 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
         <Group gap="md">
           {avisos.length > 0 && (
             <Anchor component="button" size="xs" c="var(--el-warning-text)" onClick={() => setVerAvisos((v) => !v)}>
-              <IconAlertTriangle size={12} /> {avisos.length} aviso{avisos.length === 1 ? "" : "s"}
+              <IconAlertTriangle size={12} /> {avisos.length} aviso
+              {avisos.length === 1 ? "" : "s"}
             </Anchor>
           )}
           <Anchor component={Link} to={`/admin/servicios/${servicioId}/facturar`} size="xs">
@@ -370,8 +426,8 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
       <Modal opened={confirmar} onClose={() => !timbrando && setConfirmar(false)} title="Confirmar timbrado" centered>
         <Stack>
           <Text size="sm">
-            Factura a <b>{d.receptor.razon_social}</b> por <b>{pesos(d.montos?.total)}</b> ({d.receptor.metodo_pago}). Para
-            corregirla después habrá que cancelarla ante el SAT.
+            Factura a <b>{d.receptor.razon_social}</b> por <b>{pesos(d.montos?.total)}</b> ({d.receptor.metodo_pago}).
+            Para corregirla después habrá que cancelarla ante el SAT.
           </Text>
           {sinTerminar && (
             <Text size="sm" c="dimmed">
@@ -392,11 +448,24 @@ function Captura({ servicioId, fecha, onFacturada }: { servicioId: string; fecha
   );
 }
 
-function FacturaTimbrada({ facturaId, onCerrar }: { facturaId: string; onCerrar: () => void }) {
+function FacturaTimbrada({
+  facturaId,
+  servicioId,
+  onFacturada,
+  onCancelada,
+  onCerrar,
+}: {
+  facturaId: string;
+  servicioId: string;
+  onFacturada: (facturaId: string) => void;
+  onCancelada: () => void;
+  onCerrar: () => void;
+}) {
   const { data: f } = useFactura(facturaId);
   const pdf = usePdfFactura(facturaId, true);
   const enviar = useEnviarFactura(facturaId);
   const [correos, setCorreos] = useState<string | null>(null);
+  const [corrigiendo, setCorrigiendo] = useState(false);
 
   if (!f) return <Skeleton height={260} />;
   const destinatarios = correos ?? f.emails_cliente.join(", ");
@@ -409,7 +478,12 @@ function FacturaTimbrada({ facturaId, onCerrar }: { facturaId: string; onCerrar:
           <iframe
             src={`${pdf.url}#view=FitH&navpanes=0`}
             title={`Factura ${f.serie ?? ""}${f.folio ?? ""}`}
-            style={{ width: "100%", height: 460, border: "1px solid var(--el-line)", borderRadius: 8 }}
+            style={{
+              width: "100%",
+              height: 460,
+              border: "1px solid var(--el-line)",
+              borderRadius: 8,
+            }}
           />
         ) : pdf.error ? (
           <Alert color="yellow">No se pudo cargar la vista previa; ábrela en el detalle de la factura.</Alert>
@@ -418,62 +492,260 @@ function FacturaTimbrada({ facturaId, onCerrar }: { facturaId: string; onCerrar:
         )}
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 5 }}>
-        <Stack gap="sm">
-          <Alert color="green" variant="light" icon={<IconCheck size={16} />} p="xs">
-            Factura{" "}
-            <b>
-              {f.serie}
-              {f.folio}
-            </b>{" "}
-            timbrada · {pesos(f.total)}
-          </Alert>
-          {enviada ? (
-            <Text size="sm">
-              Enviada a {f.envio_destinatarios?.join(", ")}.
+        {corrigiendo ? (
+          <ErrorDeFolio
+            factura={f}
+            servicioId={servicioId}
+            onVolver={() => setCorrigiendo(false)}
+            onFacturada={onFacturada}
+            onCancelada={onCancelada}
+          />
+        ) : f.estado !== "timbrada" ? (
+          <Stack gap="sm">
+            <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} p="xs">
+              Factura{" "}
+              <b>
+                {f.serie}
+                {f.folio}
+              </b>{" "}
+              {f.estado === "cancelacion_pendiente"
+                ? "con cancelación en espera de que el cliente la acepte."
+                : "cancelada."}
+              {f.refacturar_folios && (
+                <> Al aceptarse se pondrá el folio {Object.values(f.refacturar_folios).join(", ")}.</>
+              )}
+            </Alert>
+            <Text size="sm" c="dimmed">
+              Cuando el cliente la acepte, usa “Actualizar estatus” en la factura; el servicio volverá a “Por facturar”
+              para timbrar la nueva.
             </Text>
-          ) : (
-            <>
-              <TextInput
-                size="xs"
-                label="Enviar a (separados por coma)"
-                value={destinatarios}
-                onChange={(e) => setCorreos(e.currentTarget.value)}
-              />
-              {f.envio_destinatarios && !f.envio_error && (
-                <Text size="xs" c="dimmed">
-                  Solo se envió de prueba a {f.envio_destinatarios.join(", ")}.
-                </Text>
-              )}
-              {f.envio_error && (
-                <Text size="xs" c="red">
-                  Falló el envío: {f.envio_error}
-                </Text>
-              )}
+            <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
+              <IconExternalLink size={12} /> Abrir la factura
+            </Anchor>
+          </Stack>
+        ) : (
+          <Stack gap="sm">
+            <Alert color="green" variant="light" icon={<IconCheck size={16} />} p="xs">
+              Factura{" "}
+              <b>
+                {f.serie}
+                {f.folio}
+              </b>{" "}
+              timbrada · {pesos(f.total)}
+            </Alert>
+            {enviada ? (
+              <Text size="sm">Enviada a {f.envio_destinatarios?.join(", ")}.</Text>
+            ) : (
+              <>
+                <TextInput
+                  size="xs"
+                  label="Enviar a (separados por coma)"
+                  value={destinatarios}
+                  onChange={(e) => setCorreos(e.currentTarget.value)}
+                />
+                {f.envio_destinatarios && !f.envio_error && (
+                  <Text size="xs" c="dimmed">
+                    Solo se envió de prueba a {f.envio_destinatarios.join(", ")}.
+                  </Text>
+                )}
+                {f.envio_error && (
+                  <Text size="xs" c="red">
+                    Falló el envío: {f.envio_error}
+                  </Text>
+                )}
+                <Button
+                  leftSection={<IconMail size={16} />}
+                  loading={enviar.isPending}
+                  disabled={!destinatarios.trim()}
+                  onClick={() =>
+                    enviar.mutate({
+                      to: destinatarios
+                        .split(",")
+                        .map((c) => c.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                >
+                  Enviar al cliente
+                </Button>
+              </>
+            )}
+            <Button variant="default" onClick={onCerrar}>
+              {enviada ? "Listo" : "No enviar por ahora"}
+            </Button>
+            {f.origen === "app" && f.servicio_id && (
               <Button
-                leftSection={<IconMail size={16} />}
-                loading={enviar.isPending}
-                disabled={!destinatarios.trim()}
-                onClick={() =>
-                  enviar.mutate({
-                    to: destinatarios
-                      .split(",")
-                      .map((c) => c.trim())
-                      .filter(Boolean),
-                  })
-                }
+                variant="light"
+                color="orange"
+                leftSection={<IconPencil size={16} />}
+                onClick={() => setCorrigiendo(true)}
               >
-                Enviar al cliente
+                Error de folio
               </Button>
-            </>
-          )}
-          <Button variant="default" onClick={onCerrar}>
-            {enviada ? "Listo" : "No enviar por ahora"}
-          </Button>
-          <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
-            <IconExternalLink size={12} /> Abrir la factura (descargas, cancelar)
-          </Anchor>
-        </Stack>
+            )}
+            <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
+              <IconExternalLink size={12} /> Abrir la factura (descargas, cancelar)
+            </Anchor>
+          </Stack>
+        )}
       </Grid.Col>
     </Grid>
+  );
+}
+
+/** "Error de folio": se escriben los folios correctos, se cancela la factura (motivo 02) y se
+ * timbra la nueva con los mismos datos. Si la cancelación queda en espera del cliente, el folio
+ * se pone al aceptarse y la nueva se timbra desde "Por facturar". */
+function ErrorDeFolio({
+  factura,
+  servicioId,
+  onVolver,
+  onFacturada,
+  onCancelada,
+}: {
+  factura: FacturaDetalle;
+  servicioId: string;
+  onVolver: () => void;
+  onFacturada: (facturaId: string) => void;
+  onCancelada: () => void;
+}) {
+  const client = useQueryClient();
+  const { data: d, refetch } = useFacturacionDetalle(servicioId);
+  const refacturar = useRefacturar(factura.id);
+  const facturar = useFacturar(servicioId);
+  const [folios, setFolios] = useState<Record<string, string>>({});
+  const [confirmar, setConfirmar] = useState(false);
+  const [trabajando, setTrabajando] = useState(false);
+
+  if (!d) return <Skeleton height={200} />;
+  const destinos = d.concepto.folios.filter((x) => !x.sin_acuse);
+  const valor = (viajeId: string, actual: string | null) => folios[viajeId] ?? actual ?? "";
+  const cambios = destinos
+    .map((x) => ({
+      viaje_id: x.viaje_id,
+      folio: valor(x.viaje_id, x.folio).trim(),
+      actual: x.folio ?? "",
+    }))
+    .filter((c) => c.folio && c.folio !== c.actual);
+  const nombre = `${factura.serie ?? ""}${factura.folio ?? ""}`;
+
+  async function ejecutar() {
+    setTrabajando(true);
+    let cancelada = false;
+    try {
+      const res = await refacturar.mutateAsync({
+        cambios: cambios.map(({ viaje_id, folio }) => ({ viaje_id, folio })),
+      });
+      if (res.estado !== "cancelada") {
+        setConfirmar(false);
+        notifications.show({
+          color: "orange",
+          autoClose: 12000,
+          title: "Cancelación en espera",
+          message: `El cliente debe aceptar la cancelación de ${nombre}. Al aceptarse se pone el folio correcto y la nueva se timbra desde “Por facturar”.`,
+        });
+        onVolver();
+        return;
+      }
+      cancelada = true;
+      const { data: fresco } = await refetch();
+      const bloqueo = fresco?.validacion.checks.find((c) => c.nivel === "error");
+      if (!fresco?.montos || bloqueo) throw new Error(bloqueo?.mensaje ?? "Revisa el precio");
+      const nueva = await facturar.mutateAsync(fresco.montos.total);
+      client.invalidateQueries({ queryKey: ["servicios"] });
+      client.invalidateQueries({ queryKey: ["facturas"] });
+      setConfirmar(false);
+      notifications.show({
+        color: "green",
+        message: `Se canceló ${nombre} y se timbró la factura nueva con el folio correcto`,
+      });
+      onFacturada(nueva.factura.id);
+    } catch (err) {
+      setConfirmar(false);
+      // Si falló la cancelación, el aviso ya lo dio useRefacturar.
+      if (cancelada) {
+        client.invalidateQueries({ queryKey: ["servicios"] });
+        notifications.show({
+          color: "red",
+          title: `${nombre} se canceló, pero no se pudo timbrar la nueva`,
+          message: `${err instanceof ApiError || err instanceof Error ? err.message : "Error inesperado"}. Complétala aquí y factúrala.`,
+          autoClose: false,
+        });
+        onCancelada();
+      }
+    } finally {
+      setTrabajando(false);
+    }
+  }
+
+  return (
+    <Stack gap="sm">
+      <Text fw={600} size="sm">
+        Corregir el folio de {nombre}
+      </Text>
+      <Text size="xs" c="dimmed">
+        Escribe el folio correcto. Se cancela {nombre} ante el SAT (motivo 02) y se timbra una nueva por{" "}
+        {pesos(factura.total)} con los mismos datos.
+      </Text>
+      {destinos.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          Este servicio no tiene destinos con folio.
+        </Text>
+      ) : (
+        destinos.map((x) => (
+          <TextInput
+            key={x.viaje_id}
+            size="xs"
+            label={x.destino}
+            description={x.folio ? `En la factura: ${x.folio}` : "Sin folio en la factura"}
+            placeholder="REF / folio correcto"
+            value={valor(x.viaje_id, x.folio)}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              setFolios((prev) => ({ ...prev, [x.viaje_id]: v }));
+            }}
+          />
+        ))
+      )}
+      {Number(factura.total) > 1000 && (
+        <Text size="xs" c="var(--el-warning-text)">
+          Pasa de $1,000: el cliente puede tener que aceptar la cancelación. Si queda en espera, la nueva se timbra
+          cuando la acepte.
+        </Text>
+      )}
+      <Group justify="flex-end" gap="xs">
+        <Button variant="default" size="xs" onClick={onVolver}>
+          Volver
+        </Button>
+        <Button color="red" size="xs" disabled={!cambios.length} onClick={() => setConfirmar(true)}>
+          Cancelar y timbrar la nueva
+        </Button>
+      </Group>
+
+      <Modal opened={confirmar} onClose={() => !trabajando && setConfirmar(false)} title="Corregir folio" centered>
+        <Stack>
+          <Text size="sm">
+            Se cancela la factura <b>{nombre}</b> de <b>{factura.cliente_nombre}</b> ({pesos(factura.total)}) y se
+            timbra una nueva con:
+          </Text>
+          <Stack gap={2}>
+            {cambios.map((c) => (
+              <Text key={c.viaje_id} size="sm">
+                • {destinos.find((x) => x.viaje_id === c.viaje_id)?.destino}: {c.actual || "sin folio"} →{" "}
+                <b>{c.folio}</b>
+              </Text>
+            ))}
+          </Stack>
+          <Group justify="flex-end">
+            <Button variant="default" disabled={trabajando} onClick={() => setConfirmar(false)}>
+              Volver
+            </Button>
+            <Button color="red" loading={trabajando} onClick={ejecutar}>
+              Cancelar y timbrar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Stack>
   );
 }

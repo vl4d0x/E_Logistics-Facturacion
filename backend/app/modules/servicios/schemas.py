@@ -241,6 +241,15 @@ class ServicioDetalleOut(BaseModel):
     mercancias_cliente: list[dict] | None = None
 
 
+class ServicioSimilarOut(BaseModel):
+    servicio_id: uuid.UUID
+    numero: int
+    fecha: date
+    dias: int  # negativo = antes
+    facturado: bool
+    destinos: list[str]
+
+
 class ServicioListItemOut(BaseModel):
     id: uuid.UUID
     numero: int
@@ -260,6 +269,16 @@ class ServicioListItemOut(BaseModel):
     subtotal: Decimal | None
     peso_total_kg: float = 0  # suma de la carga (mercancías) de todos los viajes
     sin_carta_porte: bool = False
+    # Factura vigente (timbrada o con cancelación en espera), para "Facturar pasados" → Facturados.
+    factura_id: uuid.UUID | None = None
+    factura_folio: str | None = None  # serie + folio, p. ej. "ELG12"
+    factura_estado: str | None = None
+    factura_total: Decimal | None = None
+    factura_enviado_at: datetime | None = None
+    factura_destinatarios: list[str] | None = None  # a quién se envió (o el último intento)
+    factura_envio_error: str | None = None
+    # Mismo destino 1 o 2 días antes o después (solo en las vistas de "Facturar pasados").
+    similares: list[ServicioSimilarOut] = []
 
 
 class ConteosOut(BaseModel):

@@ -1,6 +1,6 @@
 """Lógica de negocio de servicios y viajes — `fase-2-servicios`, `02 §3.7-3.10/§4/§5`."""
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlmodel import Session, func, select
@@ -103,6 +103,9 @@ def _factura_vigente(session: Session, servicio: Servicio) -> dict | None:
         "folio": factura.folio,
         "total": factura.total,
         "estado_cobro": factura.estado_cobro.value,
+        "enviado_at": factura.enviado_at,
+        "envio_destinatarios": factura.envio_destinatarios,
+        "envio_error": factura.envio_error,
     }
 
 
@@ -359,6 +362,47 @@ def build_servicio_detalle(session: Session, servicio: Servicio) -> ServicioDeta
     )
 
 
+DIAS_SERVICIO_SIMILAR = 2
+
+
+def servicios_similares(session: Session, servicio: Servicio, viajes: list[Viaje]) -> list[dict]:
+    """Otros servicios (no cancelados) con el mismo destino 1 o 2 días antes o después: un
+    recordatorio en "Facturar pasados" para no registrar ni facturar dos veces el mismo viaje."""
+    destinos = {v.destino_lugar_id for v in viajes if v.destino_lugar_id is not None}
+    if not destinos:
+        return []
+    margen = timedelta(days=DIAS_SERVICIO_SIMILAR)
+    filas = session.exec(
+        select(Servicio, Viaje.destino_lugar_id)
+        .join(Viaje, Viaje.servicio_id == Servicio.id)
+        .where(
+            Viaje.destino_lugar_id.in_(destinos),
+            Servicio.id != servicio.id,
+            Servicio.estado != EstadoServicio.cancelado,
+            Servicio.fecha >= servicio.fecha - margen,
+            Servicio.fecha <= servicio.fecha + margen,
+        )
+    ).all()
+    similares: dict[uuid.UUID, dict] = {}
+    for otro, lugar_id in filas:
+        item = similares.setdefault(
+            otro.id,
+            {
+                "servicio_id": otro.id,
+                "numero": otro.numero,
+                "fecha": otro.fecha,
+                "dias": (otro.fecha - servicio.fecha).days,
+                "facturado": otro.estado_facturacion == EstadoFacturacion.facturado,
+                "destinos": [],
+            },
+        )
+        lugar = session.get(Lugar, lugar_id)
+        nombre = lugar.nombre if lugar else "—"
+        if nombre not in item["destinos"]:
+            item["destinos"].append(nombre)
+    return sorted(similares.values(), key=lambda x: (x["fecha"], x["numero"]))
+
+
 def list_servicios(
     session: Session,
     vista: str | None,
@@ -410,6 +454,8 @@ def list_servicios(
                 ViajeMercancia.viaje_id.in_([v.id for v in viajes] or [uuid.uuid4()])
             )
         ).one()
+        factura = _factura_vigente(session, s) if s.estado_facturacion == EstadoFacturacion.facturado else None
+        similares = servicios_similares(session, s, viajes) if vista in ("pasados", "facturados") else []
         items.append(
             ServicioListItemOut(
                 id=s.id,
@@ -430,6 +476,14 @@ def list_servicios(
                 subtotal=s.subtotal,
                 peso_total_kg=float(peso_total or 0),
                 sin_carta_porte=s.sin_carta_porte,
+                factura_id=factura["id"] if factura else None,
+                factura_folio=f"{factura['serie'] or ''}{factura['folio'] or ''}" if factura else None,
+                factura_estado=factura["estado"] if factura else None,
+                factura_total=factura["total"] if factura else None,
+                factura_enviado_at=factura["enviado_at"] if factura else None,
+                factura_destinatarios=factura["envio_destinatarios"] if factura else None,
+                factura_envio_error=factura["envio_error"] if factura else None,
+                similares=similares,
             )
         )
     return items, total

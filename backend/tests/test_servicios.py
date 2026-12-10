@@ -690,3 +690,23 @@ def test_terminar_en_bloque_servicio_pasado_usa_su_fecha(client: TestClient, adm
     assert r.json()["resultados"][0]["ok"] is True
     fact = client.get(f"{API}/servicios/{s['id']}/facturacion", headers=headers).json()
     assert all(u["fecha_hora"].startswith("2026-10-03") for u in fact["ubicaciones"])
+
+
+def test_pasados_avisa_servicio_similar_mismo_destino_dos_dias(client: TestClient, admin_user: Usuario):
+    """Mismo destino 1 o 2 días antes o después → recordatorio en Facturar pasados; 3 días o cancelado, no."""
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers)
+    crear = lambda f: client.post(f"{API}/servicios", json=_servicio_payload(cat, fecha=f), headers=headers).json()  # noqa: E731
+    base = crear("2026-10-03")
+    dos_despues = crear("2026-10-05")
+    crear("2026-10-07")  # 4 días después de base, 2 de dos_despues
+    cancelado = crear("2026-10-02")
+    client.post(f"{API}/servicios/{cancelado['id']}/cancelar", json={"motivo": "x"}, headers=headers)
+
+    items = {i["id"]: i for i in client.get(f"{API}/servicios?vista=pasados", headers=headers).json()["items"]}
+    similares = items[base["id"]]["similares"]
+    assert [(s["numero"], s["dias"]) for s in similares] == [(dos_despues["numero"], 2)]
+    assert similares[0]["fecha"] == "2026-10-05" and similares[0]["destinos"] and similares[0]["facturado"] is False
+    assert len(items[dos_despues["id"]]["similares"]) == 2  # base (−2) y el del 7 (+2)
+    # Las demás vistas no lo calculan
+    assert all(i["similares"] == [] for i in client.get(f"{API}/servicios", headers=headers).json()["items"])

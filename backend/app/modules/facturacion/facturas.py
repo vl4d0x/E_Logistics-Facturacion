@@ -17,7 +17,7 @@ from app.core.tiempo import MX
 from app.integrations.facturama import FacturamaClient, FacturamaError
 from app.modules.catalogos.models import Cliente, Lugar, ModoAcuse, Operador, Unidad
 from app.modules.facturacion.models import EstadoFactura, Factura
-from app.modules.facturacion.validar import desglose_por_destino
+from app.modules.facturacion.validar import desglose_por_destino, folios_por_viaje
 from app.modules.servicios.models import Acuse, EstadoFacturacion, Servicio, Viaje
 
 log = logging.getLogger(__name__)
@@ -366,8 +366,18 @@ def _aplicar_folios_refacturar(session: Session, factura: Factura) -> None:
 
     session.flush()  # la factura ya no es vigente: el servicio vuelve a ser editable
     usuario = session.get(Usuario, uuid.UUID(pendiente["usuario_id"]))
+    servicio = session.get(Servicio, factura.servicio_id) if factura.servicio_id else None
+    viajes = session.exec(select(Viaje).where(Viaje.servicio_id == servicio.id)).all() if servicio else []
+    anteriores = folios_por_viaje(session, servicio, list(viajes)) if servicio else {}
     for viaje_id, folio in (pendiente.get("folios") or {}).items():
+        anterior = anteriores.get(uuid.UUID(viaje_id))
         set_folio_viaje(session, uuid.UUID(viaje_id), folio, usuario)
+        # Concepto escrito a mano: lleva el folio viejo como texto; se cambia por el nuevo.
+        if servicio is not None and servicio.descripcion_concepto and anterior and anterior != folio:
+            session.refresh(servicio)
+            servicio.descripcion_concepto = servicio.descripcion_concepto.replace(anterior, folio)
+            session.add(servicio)
+            session.commit()
     if pendiente.get("cliente_id") and factura.servicio_id:
         servicio = session.get(Servicio, factura.servicio_id)
         servicio.cliente_id = uuid.UUID(pendiente["cliente_id"])
