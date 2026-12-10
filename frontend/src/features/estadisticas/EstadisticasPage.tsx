@@ -1,8 +1,8 @@
-// Estadísticas — ¿se está cobrando más o menos por viaje? Facturas por mes contra monto facturado.
+// Estadísticas — facturas vs monto facturado (¿se cobra más o menos por viaje?) Facturas por mes contra monto facturado.
 // Si suben las facturas pero no el dinero, el promedio por factura baja. Poco texto: lo explican las
 // gráficas y el tooltip de cada mes. Solo lectura.
 import { Alert, Group, SegmentedControl, SimpleGrid, Skeleton, Stack, Text } from "@mantine/core";
-import { IconAlertTriangle, IconArrowDownRight, IconArrowUpRight } from "@tabler/icons-react";
+import { IconInfoCircle, IconArrowDownRight, IconArrowUpRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { Card } from "../../components/Card";
 import { pesos } from "../../lib/money";
@@ -74,7 +74,7 @@ export function EstadisticasPage() {
   return (
     <Stack gap="md">
       <Group justify="space-between" gap="sm">
-        <Text fw={600}>¿Cobramos más o menos por viaje?</Text>
+        <Text fw={600}>Facturas vs monto facturado</Text>
         <SegmentedControl
           value={meses}
           onChange={setMeses}
@@ -87,7 +87,7 @@ export function EstadisticasPage() {
         />
       </Group>
 
-      <Alert color="yellow" variant="light" p="xs" icon={<IconAlertTriangle size={16} />}>
+      <Alert color="blue" variant="light" p="xs" icon={<IconInfoCircle size={16} />}>
         Solo compara facturas contra monto facturado (sin IVA). No toma en cuenta los km recorridos ni las unidades.
       </Alert>
 
