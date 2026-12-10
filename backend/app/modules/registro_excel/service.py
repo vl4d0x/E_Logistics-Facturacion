@@ -147,7 +147,7 @@ def _estado_servicio(session: Session, enlace: RegistroExcelServicio | None, dat
     if servicio is None or servicio.estado == EstadoServicio.cancelado:
         return None
     factura = session.exec(
-        select(Factura).where(Factura.servicio_id == servicio.id, Factura.estado.in_(_VIGENTES))
+        select(Factura).where(Factura.servicio_id == servicio.id, Factura.estado.in_(_VIGENTES), Factura.refacturada_a_id.is_(None))
     ).first()
     return {
         "servicio_id": servicio.id,
@@ -637,7 +637,7 @@ def descargar(session: Session) -> tuple[bytes, str, list[int]]:
         if datos is None or enlace.huella != huella(datos) or datos.get("factura") is not None:
             continue
         factura = session.exec(
-            select(Factura).where(Factura.servicio_id == enlace.servicio_id, Factura.estado.in_(_VIGENTES))
+            select(Factura).where(Factura.servicio_id == enlace.servicio_id, Factura.estado.in_(_VIGENTES), Factura.refacturada_a_id.is_(None))
         ).first()
         if factura is not None and factura.folio:
             valores[enlace.fila] = factura.folio

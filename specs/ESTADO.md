@@ -385,6 +385,26 @@ no bloquean). Lógica en `app/modules/servicios/referencias.py`:
   `test_pasados_avisa_servicio_similar_mismo_destino_dos_dias`. **No se probó en el navegador ni en producción.**
   `test_obtener_facturacion_precargada` y `test_facturar_sin_credenciales_…` ya fallaban en master en esta PC.
 
+**9 dic 2026 — Refacturar a AERZEN RENTAL sin esperar la cancelación** (migración `0022` `factura.refacturada_a_id`)
+- **Cambia la decisión del 4 dic**: "Refacturar a <otra razón social>" ya **no espera** a que el cliente acepte la
+  cancelación. En una sola llamada (`POST /facturas/{id}/refacturar-a-cliente`): valida que el servicio se pueda
+  timbrar a la otra razón social (**antes** de cancelar; si no, 422 y no se cancela nada), cancela con motivo 02,
+  pasa el servicio a la otra razón social, **timbra la nueva y la envía** a los correos de facturación de esa razón
+  social. La respuesta trae `nueva`, `timbrado_error` y `envio_error`.
+- La factura vieja queda con `refacturada_a_id`: deja de ser la "vigente" del servicio aunque siga en
+  `cancelacion_pendiente`. El único parcial `uq_factura_servicio_vigente` ahora incluye `AND refacturada_a_id IS NULL`
+  y las consultas de "factura vigente del servicio" (facturar, `_factura_vigente`, referencias, registro Excel, exportar)
+  la excluyen. El dashboard de ingresos no cuenta la vieja en espera (ya cuenta la nueva). Al aceptarse, la vieja
+  queda cancelada y el servicio sigue facturado a la nueva razón social (`_marcar_cancelada` ya no lo regresa a pendiente).
+- ⚠️ Si el cliente **rechaza** la cancelación, las dos facturas quedan vigentes ante el SAT: la vieja vuelve a
+  `timbrada` (con `refacturada_a_id`) y hay que cancelarla otra vez a mano.
+- El correo de una factura va al cliente de la factura (`factura.cliente_id`), no al cliente actual del servicio.
+- UI: modal compartido `RefacturarAClienteModal` (detalle de factura y Facturar pasados → factura abierta →
+  "Refacturar a …"). Avisa si se timbró y envió, si se timbró pero no se envió, o si no se pudo timbrar (lleva a Facturar).
+- Pruebas: `test_refacturar_a_otra_razon_social_timbra_y_envia`, `test_refacturar_a_rental_sin_esperar_a_que_acepten_la_cancelacion`,
+  `test_refacturar_a_rental_valida_antes_de_cancelar`; migración `0022` subida/bajada/subida en Postgres 16 (Docker).
+  **No se probó en producción ni en el navegador.**
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y
@@ -499,7 +519,7 @@ cliente.plantilla_correo (con los textos por cliente) · `0012` RFC XEXX → XAX
 cliente.hereda_de_id (AERZEN RENTAL → AERZEN) y nombres de clientes sin espacios sobrantes. · `0015`
 viaje.reescaneo_motivo/_solicitado_at/_solicitado_por. · `0016` Facturar con Excel (registro_excel*,
 viaje.sin_acuse). · `0017` factura sin servicio: cliente_id, origen, pagado_externo, parcialidades_externas. ·
-`0018` foto_evidencia (fotos opcionales del servicio para el correo). · `0019` servicio.sin_carta_porte · `0020` movimiento (historial). · `0021` factura.refacturar_folios.
+`0018` foto_evidencia (fotos opcionales del servicio para el correo). · `0019` servicio.sin_carta_porte · `0020` movimiento (historial). · `0021` factura.refacturar_folios. · `0022` factura.refacturada_a_id (+ índice único de vigente sin las refacturadas).
 
 ## 8. Cómo se probó de punta a punta sin tocar producción
 

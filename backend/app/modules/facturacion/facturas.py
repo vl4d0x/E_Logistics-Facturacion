@@ -216,6 +216,7 @@ def detalle(session: Session, factura: Factura) -> dict:
         "pagado_externo": factura.pagado_externo,
         "refacturar_folios": (factura.refacturar_folios or {}).get("folios") or None,
         "refacturar_cliente_pendiente": _nombre_cliente(session, (factura.refacturar_folios or {}).get("cliente_id")),
+        "refacturada_a": _nombre_cliente(session, factura.refacturada_a_id),
         "refacturar_a": [
             {"id": x.id, "nombre": x.nombre_comercial} for x in clientes_relacionados(session, c)
         ] if factura.origen == "app" and factura.servicio_id else [],
@@ -326,7 +327,8 @@ def actualizar_estatus(session: Session, factura: Factura) -> Factura:
 def _marcar_cancelada(session: Session, factura: Factura) -> None:
     factura.estado = EstadoFactura.cancelada
     factura.cancelada_at = utcnow()
-    if factura.servicio_id is not None:
+    # Refacturada a otra razón social: el servicio ya tiene (o espera) su factura nueva.
+    if factura.servicio_id is not None and factura.refacturada_a_id is None:
         servicio = session.get(Servicio, factura.servicio_id)
         servicio.estado_facturacion = EstadoFacturacion.pendiente  # datos fiscales editables otra vez
         session.add(servicio)
@@ -388,9 +390,14 @@ def _aplicar_folios_refacturar(session: Session, factura: Factura) -> None:
 
 
 def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UUID, usuario) -> Factura:
-    """Cancela la factura (motivo 02) y deja el servicio a nombre de otra razón social del mismo
-    cliente (p. ej. AERZEN → AERZEN RENTAL) para timbrarlo de nuevo. Si la cancelación queda en
-    espera del cliente, el cambio se aplica al aceptarse."""
+    """Cancela la factura (motivo 02) y pasa el servicio a otra razón social del mismo cliente
+    (p. ej. AERZEN → AERZEN RENTAL) **sin esperar** a que acepten la cancelación (Vlad, 9 dic 2026):
+    la factura vieja queda marcada `refacturada_a_id` y deja de ser la vigente del servicio, así la
+    nueva se timbra de inmediato (lo hace el router, junto con el envío).
+
+    Antes de cancelar se valida que el servicio se pueda timbrar a la otra razón social."""
+    from app.modules.facturacion.validar import validar_servicio
+
     exigir_de_la_app(factura, "refactúrala")
     if factura.servicio_id is None:
         raise AppError("conflict", "La factura no tiene servicio", 409)
@@ -398,6 +405,7 @@ def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UU
         raise AppError("conflict", "Solo se puede refacturar una factura timbrada", 409)
     servicio = session.get(Servicio, factura.servicio_id)
     actual = session.get(Cliente, servicio.cliente_id)
+    nuevo = session.get(Cliente, cliente_id)
     if cliente_id not in {x.id for x in clientes_relacionados(session, actual)}:
         raise AppError(
             "validation_error",
@@ -405,10 +413,35 @@ def refacturar_a_cliente(session: Session, factura: Factura, cliente_id: uuid.UU
             422,
             details=[{"field": "cliente_id", "issue": "no_relacionado"}],
         )
+
+    # ¿Se podrá timbrar a la otra razón social? Se revisa antes de cancelar nada.
+    # (la factura vigente es justo la que se va a cancelar: esa regla no cuenta aquí)
+    cliente_anterior = servicio.cliente_id
+    servicio.cliente_id = cliente_id
+    try:
+        errores = [
+            c for c in validar_servicio(session, servicio) if c.nivel == "error" and c.regla != "sin_factura_vigente"
+        ]
+    finally:
+        servicio.cliente_id = cliente_anterior
+        session.add(servicio)
+        session.flush()  # el autoflush pudo escribir el cliente temporal
+    if errores:
+        raise AppError(
+            "validation_error",
+            f"No se puede timbrar a {nuevo.nombre_comercial}: " + "; ".join(c.mensaje for c in errores[:3]),
+            422,
+            details=[{"field": c.campo or "_", "issue": c.regla} for c in errores],
+        )
+
     factura = cancelar(session, factura, "02")
-    factura.refacturar_folios = {"usuario_id": str(usuario.id), "folios": {}, "cliente_id": str(cliente_id)}
-    if factura.estado == EstadoFactura.cancelada:
-        _aplicar_folios_refacturar(session, factura)
+    servicio = session.get(Servicio, factura.servicio_id)
+    servicio.cliente_id = cliente_id
+    servicio.estado_facturacion = EstadoFacturacion.pendiente  # listo para timbrar a la nueva razón social
+    servicio.updated_at = utcnow()
+    factura.refacturada_a_id = cliente_id
+    factura.refacturar_folios = None
+    session.add(servicio)
     session.add(factura)
     session.commit()
     session.refresh(factura)
@@ -639,7 +672,8 @@ def enviar(session: Session, factura: Factura, para: list[str] | None) -> Factur
         raise AppError("internal_error", "El correo (Resend) no está configurado en este entorno.", 500)
 
     servicio = session.get(Servicio, factura.servicio_id)
-    cliente = session.get(Cliente, servicio.cliente_id)
+    # La factura va al receptor que tiene (una refacturada a otra razón social sigue siendo de la anterior).
+    cliente = session.get(Cliente, factura.cliente_id or servicio.cliente_id)
     destinatarios = para or cliente.emails_facturacion
     if not destinatarios:
         raise AppError("validation_error", "No hay destinatarios: el cliente no tiene correos de facturación", 422)

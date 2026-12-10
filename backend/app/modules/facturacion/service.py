@@ -569,6 +569,7 @@ def facturar(session: Session, servicio_id: uuid.UUID, body: FacturarIn, current
         select(Factura).where(
             Factura.servicio_id == servicio.id,
             Factura.estado.in_([EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente]),
+            Factura.refacturada_a_id.is_(None),
         )
     ).first()
     if factura_vigente is not None:

@@ -91,6 +91,7 @@ def _factura_vigente(session: Session, servicio: Servicio) -> dict | None:
         select(Factura).where(
             Factura.servicio_id == servicio.id,
             Factura.estado.in_([EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente]),
+            Factura.refacturada_a_id.is_(None),
         )
     ).first()
     if factura is None:

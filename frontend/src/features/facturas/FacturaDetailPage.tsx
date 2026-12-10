@@ -14,9 +14,9 @@ import {
   useEnviarFactura,
   useFactura,
   usePdfFactura,
-  useRefacturarACliente,
 } from "./api";
 import { CancelarFacturaModal } from "./components/CancelarFacturaModal";
+import { RefacturarAClienteModal } from "./components/RefacturarAClienteModal";
 import { RefacturarModal } from "./components/RefacturarModal";
 import { ESTADO_FACTURA, pesos } from "./format";
 
@@ -32,7 +32,6 @@ export function FacturaDetailPage() {
   const [cancelando, setCancelando] = useState(false);
   const [refacturando, setRefacturando] = useState(false);
   const [otroCliente, setOtroCliente] = useState<{ id: string; nombre: string } | null>(null);
-  const refacturarACliente = useRefacturarACliente(id);
   const [destinatarios, setDestinatarios] = useState<string | null>(null);
   const [duplicando, setDuplicando] = useState(false);
   const [fechaDuplicado, setFechaDuplicado] = useState(hoyMexico());
@@ -114,8 +113,12 @@ export function FacturaDetailPage() {
 
         {f.estado === "cancelacion_pendiente" && (
           <Alert color="yellow" mt="md" icon={<IconAlertTriangle size={18} />}>
-            Cancelación en espera de la aceptación del receptor (hasta 3 días hábiles). Los datos del servicio siguen
-            bloqueados.
+            Cancelación en espera de la aceptación del receptor (hasta 3 días hábiles).
+            {f.refacturada_a ? (
+              <> Ya se timbró y envió la factura nueva a {f.refacturada_a}.</>
+            ) : (
+              <> Los datos del servicio siguen bloqueados.</>
+            )}
             {f.refacturar_cliente_pendiente && (
               <> Al aceptarse, el servicio pasará a {f.refacturar_cliente_pendiente} para refacturarlo.</>
             )}
@@ -272,41 +275,13 @@ export function FacturaDetailPage() {
       <CancelarFacturaModal factura={cancelando ? f : null} onClose={() => setCancelando(false)} />
       {f.servicio_id && <RefacturarModal factura={f} opened={refacturando} onClose={() => setRefacturando(false)} />}
 
-      <Modal opened={otroCliente !== null} onClose={() => setOtroCliente(null)} title={`Refacturar a ${otroCliente?.nombre ?? ""}`} centered>
-        <Stack>
-          <Text size="sm">
-            Se cancela la factura {f.serie}
-            {f.folio} de <b>{f.cliente_nombre}</b> por <b>{pesos(f.total)}</b> (motivo 02) y el servicio queda a nombre de{" "}
-            <b>{otroCliente?.nombre}</b> para timbrarlo de nuevo. El total puede cambiar si el régimen fiscal es distinto.
-          </Text>
-          <Text size="sm" c="dimmed">
-            Con más de $1,000 el cliente debe aceptar la cancelación; el cambio se hace en cuanto la acepte.
-          </Text>
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setOtroCliente(null)}>
-              Volver
-            </Button>
-            <Button
-              color="red"
-              loading={refacturarACliente.isPending}
-              onClick={() =>
-                otroCliente &&
-                refacturarACliente.mutate(
-                  { cliente_id: otroCliente.id },
-                  {
-                    onSuccess: (res) => {
-                      setOtroCliente(null);
-                      if (res.estado === "cancelada") navigate(`/admin/servicios/${f.servicio_id}/facturar`);
-                    },
-                  },
-                )
-              }
-            >
-              Cancelar y refacturar
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <RefacturarAClienteModal
+        factura={f}
+        cliente={otroCliente}
+        onClose={() => setOtroCliente(null)}
+        onListo={(nuevaId) => navigate(`/admin/facturas/${nuevaId}`)}
+        onSinTimbrar={() => navigate(`/admin/servicios/${f.servicio_id}/facturar`)}
+      />
 
       <Modal opened={duplicando} onClose={() => setDuplicando(false)} title="Duplicar servicio">
         <Stack>

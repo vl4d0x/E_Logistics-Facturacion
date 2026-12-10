@@ -24,7 +24,7 @@ def normalizar_ref(ref: object) -> str:
 
 def _factura_folio(session: Session, servicio_id: uuid.UUID) -> str | None:
     f = session.exec(
-        select(Factura).where(Factura.servicio_id == servicio_id, Factura.estado.in_(_VIGENTES))
+        select(Factura).where(Factura.servicio_id == servicio_id, Factura.estado.in_(_VIGENTES), Factura.refacturada_a_id.is_(None))
     ).first()
     return f.folio if f else None
 

@@ -44,6 +44,7 @@ import {
   useTerminarConFecha,
 } from "../facturacion/api";
 import { MercanciasEditable } from "../facturacion/components/EdicionFacturar";
+import { RefacturarAClienteModal } from "../facturas/components/RefacturarAClienteModal";
 import { useEnviarFactura, useFactura, usePdfFactura, useRefacturar, type FacturaDetalle } from "../facturas/api";
 import { useSinAcuse } from "../registroExcel/api";
 import { useAgregarAcuseArchivo } from "../servicios/api";
@@ -466,130 +467,145 @@ function FacturaTimbrada({
   const enviar = useEnviarFactura(facturaId);
   const [correos, setCorreos] = useState<string | null>(null);
   const [corrigiendo, setCorrigiendo] = useState(false);
+  const [otroCliente, setOtroCliente] = useState<{ id: string; nombre: string } | null>(null);
 
   if (!f) return <Skeleton height={260} />;
   const destinatarios = correos ?? f.emails_cliente.join(", ");
   const enviada = !!f.enviado_at;
 
   return (
-    <Grid gap="lg" py="xs">
-      <Grid.Col span={{ base: 12, md: 7 }}>
-        {pdf.url ? (
-          <iframe
-            src={`${pdf.url}#view=FitH&navpanes=0`}
-            title={`Factura ${f.serie ?? ""}${f.folio ?? ""}`}
-            style={{
-              width: "100%",
-              height: 460,
-              border: "1px solid var(--el-line)",
-              borderRadius: 8,
-            }}
-          />
-        ) : pdf.error ? (
-          <Alert color="yellow">No se pudo cargar la vista previa; ábrela en el detalle de la factura.</Alert>
-        ) : (
-          <Skeleton height={460} />
-        )}
-      </Grid.Col>
-      <Grid.Col span={{ base: 12, md: 5 }}>
-        {corrigiendo ? (
-          <ErrorDeFolio
-            factura={f}
-            servicioId={servicioId}
-            onVolver={() => setCorrigiendo(false)}
-            onFacturada={onFacturada}
-            onCancelada={onCancelada}
-          />
-        ) : f.estado !== "timbrada" ? (
-          <Stack gap="sm">
-            <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} p="xs">
-              Factura{" "}
-              <b>
-                {f.serie}
-                {f.folio}
-              </b>{" "}
-              {f.estado === "cancelacion_pendiente"
-                ? "con cancelación en espera de que el cliente la acepte."
-                : "cancelada."}
-              {f.refacturar_folios && (
-                <> Al aceptarse se pondrá el folio {Object.values(f.refacturar_folios).join(", ")}.</>
+    <>
+      <RefacturarAClienteModal
+        factura={f}
+        cliente={otroCliente}
+        onClose={() => setOtroCliente(null)}
+        onListo={onFacturada}
+        onSinTimbrar={onCancelada}
+      />
+      <Grid gap="lg" py="xs">
+        <Grid.Col span={{ base: 12, md: 7 }}>
+          {pdf.url ? (
+            <iframe
+              src={`${pdf.url}#view=FitH&navpanes=0`}
+              title={`Factura ${f.serie ?? ""}${f.folio ?? ""}`}
+              style={{
+                width: "100%",
+                height: 460,
+                border: "1px solid var(--el-line)",
+                borderRadius: 8,
+              }}
+            />
+          ) : pdf.error ? (
+            <Alert color="yellow">No se pudo cargar la vista previa; ábrela en el detalle de la factura.</Alert>
+          ) : (
+            <Skeleton height={460} />
+          )}
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 5 }}>
+          {corrigiendo ? (
+            <ErrorDeFolio
+              factura={f}
+              servicioId={servicioId}
+              onVolver={() => setCorrigiendo(false)}
+              onFacturada={onFacturada}
+              onCancelada={onCancelada}
+            />
+          ) : f.estado !== "timbrada" ? (
+            <Stack gap="sm">
+              <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} p="xs">
+                Factura{" "}
+                <b>
+                  {f.serie}
+                  {f.folio}
+                </b>{" "}
+                {f.estado === "cancelacion_pendiente"
+                  ? "con cancelación en espera de que el cliente la acepte."
+                  : "cancelada."}
+                {f.refacturar_folios && (
+                  <> Al aceptarse se pondrá el folio {Object.values(f.refacturar_folios).join(", ")}.</>
+                )}
+              </Alert>
+              <Text size="sm" c="dimmed">
+                Cuando el cliente la acepte, usa “Actualizar estatus” en la factura; el servicio volverá a “Por
+                facturar” para timbrar la nueva.
+              </Text>
+              <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
+                <IconExternalLink size={12} /> Abrir la factura
+              </Anchor>
+            </Stack>
+          ) : (
+            <Stack gap="sm">
+              <Alert color="green" variant="light" icon={<IconCheck size={16} />} p="xs">
+                Factura{" "}
+                <b>
+                  {f.serie}
+                  {f.folio}
+                </b>{" "}
+                timbrada · {pesos(f.total)}
+              </Alert>
+              {enviada ? (
+                <Text size="sm">Enviada a {f.envio_destinatarios?.join(", ")}.</Text>
+              ) : (
+                <>
+                  <TextInput
+                    size="xs"
+                    label="Enviar a (separados por coma)"
+                    value={destinatarios}
+                    onChange={(e) => setCorreos(e.currentTarget.value)}
+                  />
+                  {f.envio_destinatarios && !f.envio_error && (
+                    <Text size="xs" c="dimmed">
+                      Solo se envió de prueba a {f.envio_destinatarios.join(", ")}.
+                    </Text>
+                  )}
+                  {f.envio_error && (
+                    <Text size="xs" c="red">
+                      Falló el envío: {f.envio_error}
+                    </Text>
+                  )}
+                  <Button
+                    leftSection={<IconMail size={16} />}
+                    loading={enviar.isPending}
+                    disabled={!destinatarios.trim()}
+                    onClick={() =>
+                      enviar.mutate({
+                        to: destinatarios
+                          .split(",")
+                          .map((c) => c.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                  >
+                    Enviar al cliente
+                  </Button>
+                </>
               )}
-            </Alert>
-            <Text size="sm" c="dimmed">
-              Cuando el cliente la acepte, usa “Actualizar estatus” en la factura; el servicio volverá a “Por facturar”
-              para timbrar la nueva.
-            </Text>
-            <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
-              <IconExternalLink size={12} /> Abrir la factura
-            </Anchor>
-          </Stack>
-        ) : (
-          <Stack gap="sm">
-            <Alert color="green" variant="light" icon={<IconCheck size={16} />} p="xs">
-              Factura{" "}
-              <b>
-                {f.serie}
-                {f.folio}
-              </b>{" "}
-              timbrada · {pesos(f.total)}
-            </Alert>
-            {enviada ? (
-              <Text size="sm">Enviada a {f.envio_destinatarios?.join(", ")}.</Text>
-            ) : (
-              <>
-                <TextInput
-                  size="xs"
-                  label="Enviar a (separados por coma)"
-                  value={destinatarios}
-                  onChange={(e) => setCorreos(e.currentTarget.value)}
-                />
-                {f.envio_destinatarios && !f.envio_error && (
-                  <Text size="xs" c="dimmed">
-                    Solo se envió de prueba a {f.envio_destinatarios.join(", ")}.
-                  </Text>
-                )}
-                {f.envio_error && (
-                  <Text size="xs" c="red">
-                    Falló el envío: {f.envio_error}
-                  </Text>
-                )}
-                <Button
-                  leftSection={<IconMail size={16} />}
-                  loading={enviar.isPending}
-                  disabled={!destinatarios.trim()}
-                  onClick={() =>
-                    enviar.mutate({
-                      to: destinatarios
-                        .split(",")
-                        .map((c) => c.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                >
-                  Enviar al cliente
-                </Button>
-              </>
-            )}
-            <Button variant="default" onClick={onCerrar}>
-              {enviada ? "Listo" : "No enviar por ahora"}
-            </Button>
-            {f.origen === "app" && f.servicio_id && (
-              <Button
-                variant="light"
-                color="orange"
-                leftSection={<IconPencil size={16} />}
-                onClick={() => setCorrigiendo(true)}
-              >
-                Error de folio
+              <Button variant="default" onClick={onCerrar}>
+                {enviada ? "Listo" : "No enviar por ahora"}
               </Button>
-            )}
-            <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
-              <IconExternalLink size={12} /> Abrir la factura (descargas, cancelar)
-            </Anchor>
-          </Stack>
-        )}
-      </Grid.Col>
-    </Grid>
+              {f.refacturar_a?.map((c) => (
+                <Button key={c.id} variant="light" color="orange" onClick={() => setOtroCliente(c)}>
+                  Refacturar a {c.nombre}
+                </Button>
+              ))}
+              {f.origen === "app" && f.servicio_id && (
+                <Button
+                  variant="light"
+                  color="orange"
+                  leftSection={<IconPencil size={16} />}
+                  onClick={() => setCorrigiendo(true)}
+                >
+                  Error de folio
+                </Button>
+              )}
+              <Anchor component={Link} to={`/admin/facturas/${f.id}`} size="xs">
+                <IconExternalLink size={12} /> Abrir la factura (descargas, cancelar)
+              </Anchor>
+            </Stack>
+          )}
+        </Grid.Col>
+      </Grid>
+    </>
   );
 }
 

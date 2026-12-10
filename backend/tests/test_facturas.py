@@ -514,7 +514,9 @@ def test_refacturar_valida_antes_de_cancelar(client: TestClient, admin_user: Usu
     pac.cancel_cfdi.assert_not_called()
 
 
-def _otra_razon_social(client, h, padre_id):
+
+
+def _otra_razon_social(client, h, padre_id, **extra):
     r = client.post(
         f"{API}/catalogos/clientes",
         json={
@@ -526,6 +528,8 @@ def _otra_razon_social(client, h, padre_id):
             "regimen_receptor": "moral",
             "modo_acuse": "referencia",
             "hereda_de_id": padre_id,
+            "emails_facturacion": ["cxp@rental.mx"],
+            **extra,
         },
         headers=h,
     )
@@ -533,11 +537,24 @@ def _otra_razon_social(client, h, padre_id):
     return r.json()
 
 
-def test_refacturar_a_otra_razon_social(client: TestClient, admin_user: Usuario, monkeypatch):
-    h = _auth_headers(client, admin_user.email)
+def _preparar_refacturar_a_rental(client, h, monkeypatch, **extra):
+    """Factura timbrada a Chemital, su razón social Rental y Facturama/correo falsos para la nueva."""
+    import resend
+
     servicio, factura, pac = _timbrar(client, h, monkeypatch)
     padre_id = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"]
-    rental = _otra_razon_social(client, h, padre_id)
+    rental = _otra_razon_social(client, h, padre_id, **extra)
+    pac.create_cfdi.return_value = {**pac.create_cfdi.return_value, "Id": "def456", "Folio": 8,
+                                    "Complement": {"TaxStamp": {"Uuid": "2d90e747-05f4-4acc-ab93-876f0f32458f"}}}
+    monkeypatch.setattr(facturas_service, "get_settings", _settings_correo())
+    enviado = MagicMock()
+    monkeypatch.setattr(resend.Emails, "send", enviado)
+    return servicio, factura, pac, padre_id, rental, enviado
+
+
+def test_refacturar_a_otra_razon_social_timbra_y_envia(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    servicio, factura, pac, padre_id, rental, enviado = _preparar_refacturar_a_rental(client, h, monkeypatch)
 
     detalle = client.get(f"{API}/facturas/{factura['id']}", headers=h).json()
     assert detalle["refacturar_a"] == [{"id": rental["id"], "nombre": "Chemital Rental"}]
@@ -545,29 +562,26 @@ def test_refacturar_a_otra_razon_social(client: TestClient, admin_user: Usuario,
     pac.cancel_cfdi.return_value = {"Status": "canceled"}
     r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["estado"] == "cancelada"
+    res = r.json()
+    assert res["estado"] == "cancelada" and res["timbrado_error"] is None and res["envio_error"] is None
     pac.cancel_cfdi.assert_called_once_with("abc123", "02")
+    # La nueva se timbró a la Rental y se le envió
+    nueva = res["nueva"]
+    assert nueva["estado"] == "timbrada" and nueva["cliente_id"] == rental["id"] and nueva["folio"] == "8"
+    assert pac.create_cfdi.call_args.args[0]["Receiver"]["Rfc"] == "CRE091007LG1"
+    assert enviado.call_args.args[0]["to"][0] == "cxp@rental.mx"
+    assert nueva["enviado_at"] is not None and nueva["envio_destinatarios"][0] == "cxp@rental.mx"
     s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
-    assert s["cliente"]["id"] == rental["id"] and s["estado_facturacion"] == "pendiente"
-    # Se timbra de nuevo, ahora a la otra razón social
-    fact = client.get(f"{API}/servicios/{servicio['id']}/facturacion", headers=h).json()
-    assert fact["receptor"]["rfc"] == "CRE091007LG1"
-    assert fact["validacion"]["ok"] is True, [c for c in fact["validacion"]["checks"] if c["nivel"] == "error"]
-    pac.create_cfdi.return_value = {**pac.create_cfdi.return_value, "Id": "def456", "Folio": 8,
-                                    "Complement": {"TaxStamp": {"Uuid": "2d90e747-05f4-4acc-ab93-876f0f32458f"}}}
-    r = client.post(f"{API}/servicios/{servicio['id']}/facturar", json={"total_esperado": fact["montos"]["total"]}, headers=h)
-    assert r.status_code == 200, r.text
-    nueva = client.get(f"{API}/facturas/{r.json()['factura']['id']}", headers=h).json()
-    assert nueva["cliente_id"] == rental["id"]
+    assert s["cliente"]["id"] == rental["id"] and s["estado_facturacion"] == "facturado"
+    assert s["factura_vigente"]["id"] == nueva["id"]
     # y de vuelta: la Rental puede refacturarse a la razón social principal
     assert nueva["refacturar_a"] == [{"id": padre_id, "nombre": "Chemital"}]
 
 
-def test_refacturar_a_cliente_en_espera_y_cliente_no_relacionado(client: TestClient, admin_user: Usuario, monkeypatch):
+def test_refacturar_a_rental_sin_esperar_a_que_acepten_la_cancelacion(client: TestClient, admin_user: Usuario, monkeypatch):
+    """Vlad, 9 dic 2026: la de AERZEN RENTAL se timbra y envía aunque AERZEN no acepte todavía."""
     h = _auth_headers(client, admin_user.email)
-    servicio, factura, pac = _timbrar(client, h, monkeypatch)
-    padre_id = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"]
-    rental = _otra_razon_social(client, h, padre_id)
+    servicio, factura, pac, padre_id, rental, enviado = _preparar_refacturar_a_rental(client, h, monkeypatch)
 
     r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": str(uuid.uuid4())}, headers=h)
     assert r.status_code == 422
@@ -575,10 +589,32 @@ def test_refacturar_a_cliente_en_espera_y_cliente_no_relacionado(client: TestCli
 
     pac.cancel_cfdi.return_value = {"Status": "pending"}
     r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
-    assert r.json()["estado"] == "cancelacion_pendiente"
-    assert r.json()["refacturar_cliente_pendiente"] == "Chemital Rental"
-    assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] == padre_id
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["estado"] == "cancelacion_pendiente" and res["refacturada_a"] == "Chemital Rental"
+    assert res["nueva"]["estado"] == "timbrada" and res["nueva"]["cliente_id"] == rental["id"]
+    assert res["nueva"]["enviado_at"] is not None
+    assert enviado.call_args.args[0]["to"][0] == "cxp@rental.mx"
+    s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
+    assert s["cliente"]["id"] == rental["id"] and s["estado_facturacion"] == "facturado"
+    assert s["factura_vigente"]["id"] == res["nueva"]["id"]
+    # La vieja sigue siendo de Chemital (su correo y su detalle)
+    assert client.get(f"{API}/facturas/{factura['id']}", headers=h).json()["cliente_id"] == padre_id
 
+    # Cuando Chemital acepta, la vieja queda cancelada y el servicio sigue facturado a la Rental
     pac.get_cfdi.return_value = {"Status": "canceled"}
-    client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h)
-    assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] == rental["id"]
+    assert client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h).json()["estado"] == "cancelada"
+    s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
+    assert s["cliente"]["id"] == rental["id"] and s["estado_facturacion"] == "facturado"
+    assert s["factura_vigente"]["id"] == res["nueva"]["id"]
+
+
+def test_refacturar_a_rental_valida_antes_de_cancelar(client: TestClient, admin_user: Usuario, monkeypatch):
+    h = _auth_headers(client, admin_user.email)
+    # La Rental exige acuse escaneado y el servicio no lo tiene: no se puede timbrar a ella.
+    servicio, factura, pac, _, rental, enviado = _preparar_refacturar_a_rental(client, h, monkeypatch, modo_acuse="escaneo")
+    r = client.post(f"{API}/facturas/{factura['id']}/refacturar-a-cliente", json={"cliente_id": rental["id"]}, headers=h)
+    assert r.status_code == 422 and "Chemital Rental" in r.json()["error"]["message"], r.text
+    pac.cancel_cfdi.assert_not_called()
+    assert client.get(f"{API}/facturas/{factura['id']}", headers=h).json()["estado"] == "timbrada"
+    assert client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()["cliente"]["id"] != rental["id"]

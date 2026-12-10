@@ -82,7 +82,14 @@ def _out(mes: str, d: dict[str, Decimal]) -> dict[str, str]:
 def ingresos(session: Session, anio: int, mes: int) -> dict[str, Any]:
     """Ingresos atribuidos al MES DE EMISIÓN; facturado = cobrado + por_cobrar (`03 §12`)."""
     por_mes: dict[str, dict[str, Decimal]] = defaultdict(_vacio)
-    facturas = session.exec(select(Factura).where(Factura.estado.in_(_VIGENTES), Factura.fecha_emision.is_not(None))).all()
+    facturas = session.exec(
+        select(Factura).where(
+            Factura.estado.in_(_VIGENTES),
+            Factura.fecha_emision.is_not(None),
+            # La refacturada a otra razón social en espera: ya cuenta la nueva.
+            ~((Factura.estado == EstadoFactura.cancelacion_pendiente) & Factura.refacturada_a_id.is_not(None)),
+        )
+    ).all()
     for f in facturas:
         clave = a_hora_mx(f.fecha_emision).strftime("%Y-%m")  # mes de emisión en hora de México
         por_mes[clave]["facturado"] += f.total

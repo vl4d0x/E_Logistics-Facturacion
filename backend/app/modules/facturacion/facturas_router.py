@@ -195,9 +195,19 @@ def refacturar_a_cliente(
     session: Session = Depends(get_session),
     user: Usuario = Depends(require_role(RolUsuario.admin)),
 ) -> dict[str, Any]:
-    """Cancela (motivo 02) y pasa el servicio a otra razón social del cliente (AERZEN → AERZEN RENTAL)."""
+    """Cancela (motivo 02), pasa el servicio a otra razón social del cliente (AERZEN → AERZEN RENTAL),
+    timbra la factura nueva y la envía, sin esperar a que acepten la cancelación de la vieja.
+
+    Devuelve el detalle de la factura vieja con `nueva` (detalle de la nueva o null),
+    `timbrado_error` y `envio_error` (lo que falló después de cancelar)."""
+    from app.modules.facturacion import service as facturacion_service
+    from app.modules.catalogos.models import Cliente
+    from app.modules.facturacion.taxes import calcular_impuestos
+    from app.modules.facturacion.validar import subtotal_efectivo
+    from app.modules.servicios.models import Servicio
+    from app.modules.facturacion.schemas import FacturarIn
     from app.modules.historial import service as historial
-    from app.modules.historial.models import FACTURA_CANCELADA
+    from app.modules.historial.models import FACTURA_CANCELADA, FACTURA_TIMBRADA
 
     factura = svc.get_factura(session, factura_id)
     texto = historial.describir_factura(session, factura)
@@ -205,11 +215,45 @@ def refacturar_a_cliente(
     destino = svc._nombre_cliente(session, str(body.cliente_id))
     texto += f" · motivo 02 para refacturar a {destino}"
     if factura.estado == EstadoFactura.cancelacion_pendiente:
-        texto += " (pendiente de aceptación del cliente)"
+        texto += " (pendiente de aceptación del cliente; la nueva se timbró sin esperar)"
     historial.registrar(
         session, user, FACTURA_CANCELADA, texto, servicio_id=factura.servicio_id, factura_id=factura.id
     )
-    return svc.detalle(session, factura)
+
+    nueva: Factura | None = None
+    timbrado_error: str | None = None
+    envio_error: str | None = None
+    servicio = session.get(Servicio, factura.servicio_id)
+    cliente = session.get(Cliente, servicio.cliente_id)
+    montos = calcular_impuestos(subtotal_efectivo(servicio), cliente.regimen_receptor)
+    try:
+        resultado = facturacion_service.facturar(
+            session, servicio.id, FacturarIn(total_esperado=montos.total), user
+        )
+    except AppError as exc:
+        session.rollback()
+        timbrado_error = exc.message
+    else:
+        nueva = session.get(Factura, uuid.UUID(resultado["factura"]["id"]))
+        historial.registrar(
+            session, user, FACTURA_TIMBRADA,
+            f"{historial.describir_factura(session, nueva)} · refacturada de {texto.split(' · ')[0]}",
+            servicio_id=servicio.id, factura_id=nueva.id,
+        )
+        try:
+            nueva = svc.enviar(session, nueva, None)
+        except AppError as exc:
+            session.rollback()
+            envio_error = exc.message
+        else:
+            _registrar_envio(session, user, nueva.id)
+
+    session.refresh(factura)
+    respuesta = svc.detalle(session, factura)
+    respuesta["nueva"] = svc.detalle(session, session.get(Factura, nueva.id)) if nueva else None
+    respuesta["timbrado_error"] = timbrado_error
+    respuesta["envio_error"] = envio_error
+    return respuesta
 
 
 @router.post("/{factura_id}/actualizar-estatus")

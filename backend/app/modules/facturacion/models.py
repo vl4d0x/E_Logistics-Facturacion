@@ -38,8 +38,10 @@ class Factura(TimestampMixin, table=True):
             "uq_factura_servicio_vigente",
             "servicio_id",
             unique=True,
-            postgresql_where=text("estado IN ('timbrada', 'cancelacion_pendiente')"),
-            sqlite_where=text("estado IN ('timbrada', 'cancelacion_pendiente')"),
+            # La refacturada a otra razón social (en espera de que acepten la cancelación) ya no
+            # es la vigente del servicio: la nueva se timbra sin esperar (migración 0022).
+            postgresql_where=text("estado IN ('timbrada', 'cancelacion_pendiente') AND refacturada_a_id IS NULL"),
+            sqlite_where=text("estado IN ('timbrada', 'cancelacion_pendiente') AND refacturada_a_id IS NULL"),
         ),
     )
 
@@ -91,3 +93,6 @@ class Factura(TimestampMixin, table=True):
     # cancelación (mientras está en espera el servicio sigue bloqueado).
     # {"usuario_id": "...", "folios": {"<viaje_id>": "<folio>"}}
     refacturar_folios: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # "Refacturar a otra razón social" (AERZEN → AERZEN RENTAL): la nueva factura ya se timbró a
+    # este cliente; esta deja de ser la vigente del servicio aunque su cancelación siga en espera.
+    refacturada_a_id: uuid.UUID | None = Field(default=None, foreign_key="cliente.id", nullable=True)

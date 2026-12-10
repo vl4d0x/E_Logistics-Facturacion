@@ -45,6 +45,15 @@ export interface FacturaDetalle extends FacturaResumen {
   /** Otras razones sociales del mismo cliente a las que se puede refacturar (AERZEN → AERZEN RENTAL). */
   refacturar_a: { id: string; nombre: string }[];
   refacturar_cliente_pendiente: string | null;
+  /** Refacturada a otra razón social: la nueva ya se timbró aunque esta siga en espera de cancelarse. */
+  refacturada_a: string | null;
+}
+
+/** Respuesta de "Refacturar a otra razón social": la vieja (cancelada o en espera) y la nueva. */
+export interface RefacturarAClienteResultado extends FacturaDetalle {
+  nueva: FacturaDetalle | null;
+  timbrado_error: string | null;
+  envio_error: string | null;
 }
 
 export interface RefacturarCambio {
@@ -136,8 +145,19 @@ export const useCancelarFactura = (id: string) =>
   useAccionFactura<{ motivo: string }>(id, "cancelar", "Cancelación solicitada", "No se pudo cancelar");
 export const useRefacturar = (id: string) =>
   useAccionFactura<{ cambios: RefacturarCambio[] }>(id, "refacturar", "Factura cancelada para refacturar", "No se pudo refacturar");
-export const useRefacturarACliente = (id: string) =>
-  useAccionFactura<{ cliente_id: string }>(id, "refacturar-a-cliente", "Factura cancelada para refacturar", "No se pudo refacturar");
+/** Cancela, timbra a la otra razón social y envía; los avisos los da quien la usa. */
+export function useRefacturarACliente(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { cliente_id: string }) =>
+      api.post<RefacturarAClienteResultado>(`/api/v1/facturas/${id}/refacturar-a-cliente`, body),
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: ["facturas"] });
+      client.invalidateQueries({ queryKey: ["servicios"] });
+    },
+    onError: toastError("No se pudo refacturar"),
+  });
+}
 export const useActualizarEstatus = (id: string) =>
   useAccionFactura<undefined>(id, "actualizar-estatus", "Estatus actualizado", "No se pudo actualizar el estatus");
 export const useEnviarFactura = (id: string) =>

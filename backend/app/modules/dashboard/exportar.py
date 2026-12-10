@@ -53,6 +53,7 @@ def servicios_xlsx(
             select(Factura).where(
                 Factura.servicio_id == s.id,
                 Factura.estado.in_([EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente]),
+                Factura.refacturada_a_id.is_(None),
             )
         ).first()
         pagos, reps = [], []
