@@ -65,6 +65,10 @@ class FacturamaClient:
         response = self._client.get(f"/api/Cfdi/{fmt}/issued/{cfdi_id}")
         return self._parse(response)
 
+    def get_acuse(self, cfdi_id: str) -> dict[str, Any]:
+        """`GET /acuse/pdf/issued/{id}`: acuse de cancelación del SAT (solo existe ya cancelado)."""
+        return self._parse(self._client.get(f"/acuse/pdf/issued/{cfdi_id}"))
+
     def resolve_postal_code(self, cp: str) -> dict[str, Any] | None:
         """`GET /Catalogs/PostalCodes?keyword={cp}` -> {StateCode, MunicipalityCode, LocationCode}.
 

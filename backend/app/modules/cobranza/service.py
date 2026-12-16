@@ -638,6 +638,108 @@ def rep_out(rep: Rep) -> dict[str, Any]:
     }
 
 
+_FORMATOS_REP = {"pdf": "application/pdf", "xml": "application/xml", "acuse": "application/pdf"}
+
+
+def contenido_rep(session: Session, rep: Rep, formato: str) -> tuple[bytes, str, str]:
+    """(contenido, nombre, tipo) del PDF/XML del REP (R2 o, si no está, Facturama) o del acuse de
+    cancelación del SAT. Solo consulta."""
+    if formato not in _FORMATOS_REP:
+        raise AppError("validation_error", "formato debe ser pdf, xml o acuse", 422)
+    if not rep.facturama_id:
+        raise AppError("not_found", "El comprobante no se llegó a timbrar", 404)
+    if formato == "acuse" and rep.estado != EstadoRep.cancelado:
+        raise AppError("conflict", "El acuse existe hasta que el comprobante queda cancelado", 409)
+    cliente = session.get(Cliente, session.get(Pago, rep.pago_id).cliente_id)
+    nombre = f"{rep.serie or ''}{rep.folio or ''}_{cliente.rfc}"
+    nombre = f"{nombre}_ACUSE.pdf" if formato == "acuse" else f"{nombre}.{formato}"
+    tipo = _FORMATOS_REP[formato]
+    if formato != "acuse" and (key := getattr(rep, f"{formato}_key")):
+        from app.core import storage
+
+        try:
+            return storage.leer_archivo(key), nombre, tipo
+        except Exception:  # noqa: BLE001 — cae a Facturama
+            log.warning("R2 no respondió para %s; usando Facturama", key)
+    try:
+        with FacturamaClient() as client:
+            data = client.get_acuse(rep.facturama_id) if formato == "acuse" else client.get_file(rep.facturama_id, formato)  # type: ignore[arg-type]
+    except FacturamaError as exc:
+        raise AppError("facturama_error", str(exc), 502) from exc
+    contenido = data.get("Content") if isinstance(data, dict) else None
+    if not contenido:
+        raise AppError("facturama_error", "Facturama no devolvió el archivo; intenta más tarde", 502)
+    return base64.b64decode(contenido), nombre, tipo
+
+
+def listar_reps(session: Session) -> dict[str, Any]:
+    """Comprobantes de pago (REP) timbrados, en espera de cancelarse o cancelados. Los intentos con
+    error no son comprobantes: siguen como "por emitir" en Pagos y REP. Solo lectura.
+
+    Las facturas salen de lo que se timbró (payload), no de la aplicación actual del pago, que
+    cambia si el pago se revierte y se vuelve a aplicar."""
+    from app.modules.facturacion.facturas import ENVIO_EN_BLOQUE_DESDE
+
+    settings = get_settings()
+    filas = session.exec(
+        select(Rep, Pago, Cliente)
+        .join(Pago, Rep.pago_id == Pago.id)
+        .join(Cliente, Pago.cliente_id == Cliente.id)
+        .where(Rep.estado != EstadoRep.error)
+        .order_by(Rep.timbrado_at.desc())
+    ).all()
+
+    def documentos(rep: Rep) -> list[dict[str, Any]]:
+        pagos = ((rep.payload or {}).get("Complemento") or {}).get("Payments") or []
+        return [d for p in pagos for d in p.get("RelatedDocuments") or []]
+
+    uuids = {d["Uuid"] for rep, _, _ in filas for d in documentos(rep) if d.get("Uuid")}
+    ids = dict(session.exec(select(Factura.uuid_fiscal, Factura.id).where(Factura.uuid_fiscal.in_(uuids))).all()) if uuids else {}
+    con_vigente = {
+        rep.pago_id for rep, _, _ in filas if rep.estado in (EstadoRep.timbrado, EstadoRep.cancelacion_pendiente)
+    }
+    items = []
+    for rep, pago, cliente in filas:
+        items.append({
+            "id": rep.id,
+            "pago_id": rep.pago_id,
+            "folio": f"{rep.serie or ''}{rep.folio or ''}",
+            "estado": rep.estado,
+            "uuid_fiscal": rep.uuid_fiscal,
+            "fecha_emision": rep.fecha_emision,
+            "cliente": {"id": cliente.id, "nombre_comercial": cliente.nombre_comercial, "rfc": cliente.rfc},
+            "emails_cliente": cliente.emails_facturacion or [],
+            "fecha_pago": pago.fecha_pago,
+            "forma_pago": pago.forma_pago,
+            "num_operacion": pago.num_operacion,
+            "monto": money(pago.monto),
+            "facturas": [
+                {
+                    "id": ids.get(d.get("Uuid")),
+                    "folio": f"{d.get('Serie') or ''}{d.get('Folio') or ''}",
+                    "num_parcialidad": d.get("PartialityNumber"),
+                    "pagado": d.get("AmountPaid"),
+                    "saldo": d.get("ImpSaldoInsoluto"),
+                }
+                for d in documentos(rep)
+            ],
+            "enviado_at": rep.enviado_at,
+            "cancelacion_solicitada_at": rep.cancelacion_solicitada_at,
+            "cancelado_at": rep.cancelado_at,
+            # Se pidió cancelar y el cliente no aceptó: sigue vigente.
+            "cancelacion_rechazada": rep.estado == EstadoRep.timbrado and bool(rep.motivo_cancelacion),
+            # Del sandbox (antes del paso a producción): no existe en el SAT ni se puede cancelar.
+            "de_prueba": rep.timbrado_at is not None and _aware(rep.timbrado_at) < ENVIO_EN_BLOQUE_DESDE,
+            # Cancelado y el pago sigue sin comprobante: se puede generar otro desde el pago.
+            "falta_reponer": rep.estado == EstadoRep.cancelado and rep.pago_id not in con_vigente,
+        })
+    return {
+        "items": items,
+        "emisor_rfc": getattr(settings, "emisor_rfc", None),
+        "email_modo_prueba": bool(getattr(settings, "email_modo_prueba", False)),
+    }
+
+
 def enviar_rep(session: Session, rep: Rep, para: list[str] | None) -> Rep:
     from app.modules.facturacion.facturas import enviar_correo
 
@@ -667,7 +769,9 @@ def enviar_rep(session: Session, rep: Rep, para: list[str] | None) -> Rep:
         ),
         adjuntos=adjuntos,
     )
-    rep.enviado_at = utcnow()
+    # En modo prueba el cliente no recibió nada: no cuenta como enviado (igual que las facturas).
+    if not getattr(get_settings(), "email_modo_prueba", False):
+        rep.enviado_at = utcnow()
     session.add(rep)
     session.commit()
     session.refresh(rep)

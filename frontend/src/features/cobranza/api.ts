@@ -213,11 +213,42 @@ export const usePagos = (soloPendientes = false) =>
 export const usePago = (id: string) =>
   useQuery({ queryKey: ["pagos", "detail", id], queryFn: () => api.get<PagoDetalle>(`/api/v1/pagos/${id}`) });
 
+/** Comprobante de pago (REP) ya timbrado, para la pestaña Comprobantes. */
+export interface Comprobante {
+  id: string;
+  pago_id: string;
+  folio: string;
+  estado: "timbrado" | "cancelacion_pendiente" | "cancelado";
+  uuid_fiscal: string | null;
+  fecha_emision: string | null;
+  cliente: { id: string; nombre_comercial: string; rfc: string };
+  emails_cliente: string[];
+  fecha_pago: string;
+  forma_pago: string;
+  num_operacion: string | null;
+  monto: string;
+  facturas: { id: string | null; folio: string; num_parcialidad: string | null; pagado: string; saldo: string }[];
+  enviado_at: string | null;
+  cancelacion_solicitada_at: string | null;
+  cancelado_at: string | null;
+  cancelacion_rechazada: boolean;
+  de_prueba: boolean;
+  falta_reponer: boolean;
+}
+
+export const useComprobantes = () =>
+  useQuery({
+    queryKey: ["reps", "list"],
+    queryFn: () =>
+      api.get<{ items: Comprobante[]; emisor_rfc: string | null; email_modo_prueba: boolean }>("/api/v1/reps"),
+  });
+
 function useInvalidar() {
   const client = useQueryClient();
   return () => {
     client.invalidateQueries({ queryKey: ["cobranza"] });
     client.invalidateQueries({ queryKey: ["pagos"] });
+    client.invalidateQueries({ queryKey: ["reps"] });
     client.invalidateQueries({ queryKey: ["facturas"] });
   };
 }

@@ -164,46 +164,51 @@ export const useActualizarEstatus = (id: string) =>
 export const useEnviarFactura = (id: string) =>
   useAccionFactura<{ to?: string[] }>(id, "enviar", "Correo enviado", "No se pudo enviar el correo");
 
-async function pedirArchivo(id: string, formato: "pdf" | "xml") {
+async function pedirArchivo(ruta: string) {
   const base = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
-  return fetch(`${base}/api/v1/facturas/${id}/descargar?formato=${formato}`, {
-    headers: { Authorization: `Bearer ${getAccessToken()}` },
-  });
+  return fetch(`${base}${ruta}`, { headers: { Authorization: `Bearer ${getAccessToken()}` } });
 }
 
-/** PDF de la factura como URL local (blob) para mostrarlo incrustado; se libera al salir. */
-export function usePdfFactura(id: string, habilitado: boolean) {
+/** PDF como URL local (blob) para mostrarlo incrustado; se libera al salir. `ruta` null = no pedirlo. */
+export function usePdf(ruta: string | null) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
-    if (!habilitado) return;
+    if (!ruta) return;
     let vigente = true;
     let creada: string | null = null;
+    setUrl(null);
     setError(false);
-    pedirArchivo(id, "pdf")
+    pedirArchivo(ruta)
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         const blob = new Blob([await res.blob()], { type: "application/pdf" });
+        if (!vigente) return;
         creada = URL.createObjectURL(blob);
-        if (vigente) setUrl(creada);
+        setUrl(creada);
       })
       .catch(() => vigente && setError(true));
     return () => {
       vigente = false;
       if (creada) URL.revokeObjectURL(creada);
     };
-  }, [id, habilitado]);
+  }, [ruta]);
   return { url, error };
 }
 
+export const usePdfFactura = (id: string, habilitado: boolean) =>
+  usePdf(habilitado ? `/api/v1/facturas/${id}/descargar?formato=pdf` : null);
+
 /** Descarga con el token (el endpoint exige Bearer, no sirve un `<a href>`). */
-export async function descargarFactura(id: string, formato: "pdf" | "xml") {
-  const res = await pedirArchivo(id, formato);
-  if (!res.ok) {
-    toastError("No se pudo descargar")(new ApiError("internal_error", "No se pudo descargar el archivo", res.status));
+export async function descargarArchivo(ruta: string, respaldo: string) {
+  const res = await pedirArchivo(ruta).catch(() => null);
+  if (!res?.ok) {
+    const detalle = await res?.json().catch(() => null);
+    const mensaje = detalle?.error?.message ?? "No se pudo descargar el archivo";
+    toastError("No se pudo descargar")(new ApiError("internal_error", mensaje, res?.status ?? 0));
     return;
   }
-  const nombre = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `factura.${formato}`;
+  const nombre = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? respaldo;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;
@@ -211,6 +216,9 @@ export async function descargarFactura(id: string, formato: "pdf" | "xml") {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+export const descargarFactura = (id: string, formato: "pdf" | "xml") =>
+  descargarArchivo(`/api/v1/facturas/${id}/descargar?formato=${formato}`, `factura.${formato}`);
 
 // --- Folios (REF) repetidos entre facturas ya timbradas (panel temporal de Facturar pasados) ----
 

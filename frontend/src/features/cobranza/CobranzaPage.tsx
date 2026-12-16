@@ -1,4 +1,4 @@
-// H5.1, H5.7, H5.8 — Cobranza: Por cobrar, Pagos y REP, Pagadas.
+// H5.1, H5.7, H5.8 — Cobranza: Por cobrar, Pagos y REP, Comprobantes, Pagadas.
 import { Badge, Button, Checkbox, Group, Table, Tabs, Text } from "@mantine/core";
 import { IconListCheck } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -7,6 +7,7 @@ import { Card } from "../../components/Card";
 import { OrigenFacturaBadge } from "../../components/OrigenFacturaBadge";
 import { centavos, pesos, useCobranzaClientes, useCobranzaFacturas, usePagos } from "./api";
 import { CancelacionesModal } from "./CancelacionesModal";
+import { ComprobantesTab } from "./ComprobantesTab";
 import { RegistrarPagoPanel } from "./RegistrarPagoPanel";
 
 const ESTADO_CANCELADA: Record<string, { color: string; texto: string }> = {
@@ -205,11 +206,13 @@ export function CobranzaPage() {
       <Tabs.List mb="lg">
         <Tabs.Tab value="por_cobrar">Por cobrar</Tabs.Tab>
         <Tabs.Tab value="pagos">Pagos y REP</Tabs.Tab>
+        <Tabs.Tab value="comprobantes">Comprobantes</Tabs.Tab>
         <Tabs.Tab value="pagadas">Pagadas</Tabs.Tab>
       </Tabs.List>
       <Group />
       {tab === "por_cobrar" && <PorCobrarTab />}
       {tab === "pagos" && <PagosTab />}
+      {tab === "comprobantes" && <ComprobantesTab />}
       {tab === "pagadas" && <PagadasTab />}
     </Tabs>
   );

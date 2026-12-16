@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -162,6 +163,19 @@ def revertir_pago(pago_id: uuid.UUID, session: Session = Depends(get_session)) -
 def emitir_rep(pago_id: uuid.UUID, session: Session = Depends(get_session)) -> dict[str, Any]:
     rep = service.emitir_rep(session, service.get_pago(session, pago_id))
     return {"rep": service.rep_out(rep)}
+
+
+@router.get("/reps")
+def listar_reps(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Comprobantes de pago generados (solo lectura)."""
+    return service.listar_reps(session)
+
+
+@router.get("/reps/{rep_id}/descargar")
+def descargar_rep(rep_id: uuid.UUID, formato: str = "pdf", session: Session = Depends(get_session)) -> Response:
+    """`formato`: pdf, xml o acuse (de cancelación)."""
+    contenido, nombre, tipo = service.contenido_rep(session, service.get_rep(session, rep_id), formato)
+    return Response(contenido, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 @router.get("/reps/{rep_id}")

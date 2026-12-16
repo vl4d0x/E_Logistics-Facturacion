@@ -298,3 +298,68 @@ def test_cobranza_contar_canceladas_y_estatus_de_cancelaciones(
     session.commit()
     r = client.get(f"{API}/cobranza/cancelaciones", headers=h).json()
     assert {i["folio"]: i["estatus"] for i in r["items"]}[f"ELG{f1.folio}"] == "rechazada"
+
+
+def test_comprobantes_de_pago_lista_descarga_y_acuse(client: TestClient, session: Session, admin_user: Usuario, monkeypatch):
+    """Cobranza → Comprobantes: lista, facturas pagadas, descargas, cancelar y acuse del SAT."""
+    h, c, (f1, f2, f3) = _setup(client, session, admin_user)
+    pac = _mock_pac(monkeypatch)
+    assert client.get(f"{API}/reps", headers=h).json()["items"] == []
+    pago = client.post(f"{API}/pagos", json=_pago_json(c, "2848.00", emitir_rep=True, aplicaciones=[
+        {"factura_id": str(f1.id), "monto": "1848.00"}, {"factura_id": str(f2.id), "monto": "1000.00"},
+    ]), headers=h).json()
+    rep_id = pago["rep"]["id"]
+    # Un intento con error no es un comprobante
+    from app.integrations.facturama import FacturamaError
+
+    pac.create_cfdi.side_effect = FacturamaError("RFC inválido")
+    client.post(f"{API}/pagos", json=_pago_json(c, "1848.00", emitir_rep=True, aplicaciones=[{"factura_id": str(f3.id), "monto": "1848.00"}]), headers=h)
+
+    items = client.get(f"{API}/reps", headers=h).json()["items"]
+    assert [i["id"] for i in items] == [rep_id]
+    item = items[0]
+    assert item["folio"] == "REP3" and item["monto"] == "2848.00" and item["emails_cliente"] == ["cobranza@x.mx"]
+    assert [(f["id"], f["folio"], f["pagado"], f["saldo"]) for f in item["facturas"]] == [
+        (str(f1.id), "ELG100", "1848.00", "0.00"), (str(f2.id), "ELG101", "1000.00", "848.00"),
+    ]
+    assert item["cancelacion_rechazada"] is False and item["falta_reponer"] is False
+
+    ruta = f"{API}/reps/{rep_id}/descargar"
+    r = client.get(f"{ruta}?formato=xml", headers=h)
+    assert r.content == b"xml" and 'filename="REP3_CME091007LG1.xml"' in r.headers["content-disposition"]
+    assert client.get(f"{ruta}?formato=html", headers=h).status_code == 422
+    assert client.get(f"{ruta}?formato=acuse", headers=h).status_code == 409
+    pac.cancel_cfdi.assert_not_called()
+
+    # El cliente rechaza la primera cancelación; la segunda procede
+    pac.cancel_cfdi.return_value = {"Status": "active"}
+    client.post(f"{API}/reps/{rep_id}/cancelar", json={"motivo": "02"}, headers=h)
+    assert client.get(f"{API}/reps", headers=h).json()["items"][0]["cancelacion_rechazada"] is True
+    pac.cancel_cfdi.return_value = {"Status": "canceled"}
+    client.post(f"{API}/reps/{rep_id}/cancelar", json={"motivo": "02"}, headers=h)
+    # Aunque el pago se revierta, el cancelado conserva las facturas que se timbraron
+    assert client.post(f"{API}/pagos/{pago['id']}/revertir", headers=h).status_code == 200
+    item = client.get(f"{API}/reps", headers=h).json()["items"][0]
+    assert item["estado"] == "cancelado" and item["falta_reponer"] is True and len(item["facturas"]) == 2
+    pac.get_acuse.return_value = {"Content": base64.b64encode(b"%PDF acuse").decode()}
+    r = client.get(f"{ruta}?formato=acuse", headers=h)
+    assert r.content == b"%PDF acuse" and "REP3_CME091007LG1_ACUSE.pdf" in r.headers["content-disposition"]
+    pac.get_acuse.return_value = {"raw": ""}
+    assert client.get(f"{ruta}?formato=acuse", headers=h).status_code == 502
+
+
+def test_enviar_rep_en_modo_prueba_no_cuenta_como_enviado(client: TestClient, session: Session, admin_user: Usuario, monkeypatch):
+    import resend
+
+    h, c, (f1, _f2, _f3) = _setup(client, session, admin_user)
+    _mock_pac(monkeypatch)
+    pago = client.post(f"{API}/pagos", json=_pago_json(c, "1848.00", emitir_rep=True, aplicaciones=[{"factura_id": str(f1.id), "monto": "1848.00"}]), headers=h).json()
+    monkeypatch.setattr(resend.Emails, "send", MagicMock())
+    ajustes = lambda: types.SimpleNamespace(  # noqa: E731
+        resend_api_key="k", email_from="E <a@b.mx>", email_reply_to="e@x.mx", email_modo_prueba=True
+    )
+    monkeypatch.setattr(facturas_service, "get_settings", ajustes)
+    monkeypatch.setattr(cobranza_service, "get_settings", ajustes)
+    r = client.post(f"{API}/reps/{pago['rep']['id']}/enviar", json={}, headers=h)
+    assert r.status_code == 200 and r.json()["enviado_at"] is None
+    assert client.get(f"{API}/reps", headers=h).json()["email_modo_prueba"] is True

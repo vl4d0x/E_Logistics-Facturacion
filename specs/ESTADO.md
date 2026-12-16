@@ -468,6 +468,19 @@ Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan c
 - Pruebas: `test_folios_repetidos_lista_y_se_resuelve_al_refacturar`, `test_refs_timbradas_…` + Playwright local con
   Facturama falso (1280 y 390 px). **No se probó en producción.** `test_dashboard_cuenta_lo_importado` ya fallaba antes.
 
+**16 dic 2026 — Cobranza → Comprobantes** (`?tab=comprobantes&rep=<id>`, `ComprobantesTab.tsx`)
+- Lista de los REP timbrados / en espera / cancelados (`GET /reps`, `cobranza.service.listar_reps`, solo lectura), con
+  filtro por estado y buscador. Los intentos con error no salen (siguen "por emitir" en Pagos y REP). Las facturas salen
+  del payload timbrado, no de la aplicación actual del pago. Los REP del Facturador no están (no se importan).
+- Cajón de detalle: PDF, XML, **acuse de cancelación** (`GET /reps/{id}/descargar?formato=pdf|xml|acuse`; el acuse usa
+  `GET /acuse/pdf/issued/{id}` de Facturama, según su documentación), verificar en el SAT, enviar/reenviar, cancelar
+  (motivo 02 o 03), revisar si el cliente aceptó. No se genera ningún REP desde aquí: si el pago quedó sin comprobante,
+  manda al pago. "Prueba" = timbrado antes del 3 nov (sandbox): no se puede cancelar desde aquí.
+- **Enviar un REP en modo prueba ya no marca `enviado_at`** (igual que las facturas).
+- CORS expone `Content-Disposition`: las descargas (también facturas) ya llevan su nombre real.
+- Pruebas: `test_comprobantes_de_pago_lista_descarga_y_acuse`, `test_enviar_rep_en_modo_prueba_…` + Playwright local con
+  Facturama falso (1280 y 390 px). **No se probó contra Facturama real** (el acuse y la cancelación de REP tampoco).
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y
