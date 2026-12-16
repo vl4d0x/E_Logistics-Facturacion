@@ -452,6 +452,22 @@ Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan c
   de año de "Ingresos por mes" no baja de 2026 y "Por cobrar" no ofrece años anteriores.
 - Prueba: `test_dashboard_no_cuenta_facturas_anteriores_a_2026`.
 
+**15 dic 2026 — Folios (REF) repetidos: panel temporal y aviso en Facturar pasados**
+- Vlad timbró varias facturas con la misma REF. Pestaña **"Folios repetidos (N)"** en Facturar pasados
+  (`FoliosRepetidos.tsx`, `GET /facturas/folios-repetidos`, `facturas.folios_repetidos`): **solo sale si hay** grupos de
+  2+ facturas vigentes de la app con la misma REF del mismo cliente ("05151" = "5151"). Mira la REF capturada y la del
+  renglón `REF:` del concepto timbrado. No entran las de antes del 3 nov (sandbox), las de $0 ni las refacturadas a otra
+  razón social. El endpoint es solo lectura.
+- "Corregir folio" abre en un modal el flujo "Error de folio" (cancela con motivo 02 y timbra la nueva, con
+  confirmación). Con pagos aplicados está deshabilitado. En espera del cliente: se queda en la lista con el folio nuevo;
+  "Actualizar estatus" (ahora también ahí) la pasa a Por facturar al aceptarse.
+- Para quitarlo cuando ya no se use: `FoliosRepetidos.tsx`, la pestaña, `useFoliosRepetidos` y el endpoint.
+- **Aviso permanente** (no bloquea): badge "Folio repetido" en la tabla (`refs_repetidas` del item, vistas `pasados` y
+  `facturados`), texto bajo la REF, en la confirmación (botón "Timbrar con folio repetido") y al escribir el folio nuevo
+  en "Error de folio". Si el aviso aparece al timbrar y no se había visto, se detiene y lo muestra.
+- Pruebas: `test_folios_repetidos_lista_y_se_resuelve_al_refacturar`, `test_refs_timbradas_…` + Playwright local con
+  Facturama falso (1280 y 390 px). **No se probó en producción.** `test_dashboard_cuenta_lo_importado` ya fallaba antes.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

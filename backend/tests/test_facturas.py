@@ -650,3 +650,56 @@ def test_refacturar_a_rental_la_que_quedo_en_espera_con_la_version_anterior(
     assert client.post(f"{API}/facturas/{factura['id']}/actualizar-estatus", headers=h).json()["estado"] == "cancelada"
     s = client.get(f"{API}/servicios/{servicio['id']}", headers=h).json()
     assert s["estado_facturacion"] == "facturado" and s["factura_vigente"]["id"] == res["nueva"]["id"]
+
+
+def test_folios_repetidos_lista_y_se_resuelve_al_refacturar(client: TestClient, admin_user: Usuario, monkeypatch):
+    """Panel "Folios repetidos": dos facturas timbradas con la misma REF; al corregir una, desaparece."""
+    h = _auth_headers(client, admin_user.email)
+    s1, f1, pac = _timbrar(client, h, monkeypatch)
+    monkeypatch.setattr(facturas_service, "ENVIO_EN_BLOQUE_DESDE", facturas_service.datetime(2000, 1, 1, tzinfo=facturas_service.MX))
+    ruta = f"{API}/facturas/folios-repetidos"
+    assert client.get(ruta, headers=h).json() == []
+
+    s2 = client.post(f"{API}/servicios/{s1['id']}/duplicar", json={"fecha": "2026-10-04"}, headers=h).json()
+    entrega = next(v["id"] for v in s2["viajes"] if v["tipo"] == "entrega")
+    client.put(f"{API}/viajes/{entrega}/folio", json={"folio": "folio-2257"}, headers=h)
+    client.patch(f"{API}/servicios/{s2['id']}/facturacion", json={"subtotal": "1650.00", "sin_carta_porte": True}, headers=h)
+    client.post(f"{API}/servicios/{s2['id']}/terminar-con-fecha", json={}, headers=h)
+
+    # Aviso en "Facturar pasados" antes de timbrar
+    fila = next(i for i in client.get(f"{API}/servicios?vista=pasados", headers=h).json()["items"] if i["id"] == s2["id"])
+    assert [x["numero"] for x in fila["refs_repetidas"][0]["servicios"]] == [s1["numero"]]
+    assert client.get(ruta, headers=h).json() == []  # la segunda aún no se timbra
+
+    pac.create_cfdi.return_value = {
+        "Id": "def456", "Serie": "ELG", "Folio": 8,
+        "Complement": {"TaxStamp": {"Uuid": "2d90e747-05f4-4acc-ab93-876f0f32458f"}},
+    }
+    total = client.get(f"{API}/servicios/{s2['id']}/facturacion", headers=h).json()["montos"]["total"]
+    r = client.post(f"{API}/servicios/{s2['id']}/facturar", json={"total_esperado": total}, headers=h)
+    assert r.status_code == 200, r.text
+    f2 = r.json()["factura"]
+
+    grupos = client.get(ruta, headers=h).json()
+    assert len(grupos) == 1
+    assert [f["id"] for f in grupos[0]["facturas"]] == [f1["id"], f2["id"]]
+    assert all(not f["con_pago"] and not f["solo_en_concepto"] and f["destinos"] for f in grupos[0]["facturas"])
+    pac.cancel_cfdi.assert_not_called()
+
+    # En espera del cliente: sigue en la lista con el folio que se pondrá
+    pac.cancel_cfdi.return_value = {"Status": "pending"}
+    cambios = {"cambios": [{"viaje_id": entrega, "folio": "NUEVO-99"}]}
+    client.post(f"{API}/facturas/{f2['id']}/refacturar", json=cambios, headers=h)
+    assert client.get(ruta, headers=h).json()[0]["facturas"][1]["folios_nuevos"] == ["NUEVO-99"]
+
+    pac.get_cfdi.return_value = {"Status": "canceled"}
+    client.post(f"{API}/facturas/{f2['id']}/actualizar-estatus", headers=h)
+    assert client.get(ruta, headers=h).json() == []
+    fila = next(i for i in client.get(f"{API}/servicios?vista=pasados", headers=h).json()["items"] if i["id"] == s2["id"])
+    assert fila["refs_repetidas"] == []
+
+
+def test_refs_timbradas_lee_el_renglon_ref_del_concepto():
+    f = types.SimpleNamespace(payload={"Items": [{"Description": "UNIDAD: 1.0 TON\nREF: 5151, —, 5152"}]})
+    assert facturas_service._refs_timbradas(f) == ["5151", "5152"]
+    assert facturas_service._refs_timbradas(types.SimpleNamespace(payload=None)) == []

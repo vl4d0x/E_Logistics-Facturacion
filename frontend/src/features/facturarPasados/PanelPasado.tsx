@@ -29,6 +29,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
+import { useDebouncedValue } from "@mantine/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { TotalConIva } from "../../components/TotalConIva";
@@ -45,9 +46,17 @@ import {
 } from "../facturacion/api";
 import { MercanciasEditable } from "../facturacion/components/EdicionFacturar";
 import { RefacturarAClienteModal } from "../facturas/components/RefacturarAClienteModal";
-import { useEnviarFactura, useFactura, usePdfFactura, useRefacturar, type FacturaDetalle } from "../facturas/api";
-import { useSinAcuse } from "../registroExcel/api";
+import {
+  useActualizarEstatus,
+  useEnviarFactura,
+  useFactura,
+  usePdfFactura,
+  useRefacturar,
+  type FacturaDetalle,
+} from "../facturas/api";
+import { normalizarRef, useRefsRepetidas, useSinAcuse } from "../registroExcel/api";
 import { useAgregarAcuseArchivo } from "../servicios/api";
+import { AvisoRefRepetida } from "./AvisoRefRepetida";
 
 function Paso({ n, titulo, listo, children }: { n: number; titulo: string; listo: boolean; children: ReactNode }) {
   return (
@@ -72,6 +81,7 @@ export function PanelPasado({
   onFacturada,
   onCancelada,
   onCerrar,
+  corregirFolio = false,
 }: {
   servicioId: string;
   fecha: string;
@@ -80,6 +90,8 @@ export function PanelPasado({
   /** "Error de folio" canceló la factura pero la nueva no se pudo timbrar: hay que completarla. */
   onCancelada: () => void;
   onCerrar: () => void;
+  /** Abre directo en "Error de folio" (panel de folios repetidos). */
+  corregirFolio?: boolean;
 }) {
   if (facturaId)
     return (
@@ -89,6 +101,7 @@ export function PanelPasado({
         onFacturada={onFacturada}
         onCancelada={onCancelada}
         onCerrar={onCerrar}
+        corregirFolio={corregirFolio}
       />
     );
   return <Captura servicioId={servicioId} fecha={fecha} onFacturada={onFacturada} />;
@@ -130,6 +143,8 @@ function Captura({
   const subtotalActual = subtotal ?? (d.montos ? Number(d.montos.subtotal) : null);
   const textoConcepto = descripcion ?? d.concepto.descripcion;
   const folioDe = (viajeId: string) => d.concepto.folios.find((f) => f.viaje_id === viajeId)?.folio ?? "";
+  const repetidas = d.concepto.folios.filter((f) => f.folio && f.repetida_en?.length);
+  const repetidaEn = (viajeId: string) => repetidas.find((f) => f.viaje_id === viajeId)?.repetida_en;
   const escaneoDe = (viajeId: string) => d.acuses.find((a) => a.viaje_id === viajeId && a.tipo === "escaneo" && a.url);
 
   async function refrescarConcepto() {
@@ -162,6 +177,10 @@ function Captura({
         });
         return;
       }
+      // La REF se guardó justo antes de abrir la confirmación: el aviso aún no se había visto.
+      const vistas = new Set(repetidas.map((f) => `${f.viaje_id}-${f.folio}`));
+      if (fresco.concepto.folios.some((f) => f.folio && f.repetida_en?.length && !vistas.has(`${f.viaje_id}-${f.folio}`)))
+        return;
       const res = await facturar.mutateAsync(fresco.montos.total);
       setConfirmar(false);
       notifications.show({ color: "green", message: "Factura timbrada" });
@@ -264,6 +283,9 @@ function Captura({
                           </>
                         )}
                       </Group>
+                    )}
+                    {pideFolio && !u.sin_acuse && (
+                      <AvisoRefRepetida folio={folioDe(u.viaje_id)} servicios={repetidaEn(u.viaje_id)} />
                     )}
                     {u.reescaneo && (
                       <Text size="xs" c="var(--el-warning-text)">
@@ -430,6 +452,13 @@ function Captura({
             Factura a <b>{d.receptor.razon_social}</b> por <b>{pesos(d.montos?.total)}</b> ({d.receptor.metodo_pago}).
             Para corregirla después habrá que cancelarla ante el SAT.
           </Text>
+          {repetidas.length > 0 && (
+            <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} title="Folio repetido" p="xs">
+              {repetidas.map((f) => (
+                <AvisoRefRepetida key={f.viaje_id} folio={f.folio!} servicios={f.repetida_en} />
+              ))}
+            </Alert>
+          )}
           {sinTerminar && (
             <Text size="sm" c="dimmed">
               El operador no cerró el servicio: se marcará terminado con su fecha ({fechaCorta(fecha)}).
@@ -439,8 +468,8 @@ function Captura({
             <Button variant="default" disabled={timbrando} onClick={() => setConfirmar(false)}>
               Volver
             </Button>
-            <Button loading={timbrando} onClick={timbrar}>
-              Timbrar
+            <Button color={repetidas.length ? "orange" : undefined} loading={timbrando} onClick={timbrar}>
+              {repetidas.length ? "Timbrar con folio repetido" : "Timbrar"}
             </Button>
           </Group>
         </Stack>
@@ -455,18 +484,21 @@ function FacturaTimbrada({
   onFacturada,
   onCancelada,
   onCerrar,
+  corregirFolio,
 }: {
   facturaId: string;
   servicioId: string;
   onFacturada: (facturaId: string) => void;
   onCancelada: () => void;
   onCerrar: () => void;
+  corregirFolio: boolean;
 }) {
   const { data: f } = useFactura(facturaId);
   const pdf = usePdfFactura(facturaId, true);
   const enviar = useEnviarFactura(facturaId);
   const [correos, setCorreos] = useState<string | null>(null);
-  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(corregirFolio);
+  const actualizarEstatus = useActualizarEstatus(facturaId);
   const [otroCliente, setOtroCliente] = useState<{ id: string; nombre: string } | null>(null);
 
   if (!f) return <Skeleton height={260} />;
@@ -502,7 +534,7 @@ function FacturaTimbrada({
           )}
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
-          {corrigiendo ? (
+          {corrigiendo && f.estado === "timbrada" ? (
             <ErrorDeFolio
               factura={f}
               servicioId={servicioId}
@@ -525,10 +557,25 @@ function FacturaTimbrada({
                   <> Al aceptarse se pondrá el folio {Object.values(f.refacturar_folios).join(", ")}.</>
                 )}
               </Alert>
-              <Text size="sm" c="dimmed">
-                Cuando el cliente la acepte, usa “Actualizar estatus” en la factura; el servicio volverá a “Por
-                facturar” para timbrar la nueva.
-              </Text>
+              {f.estado === "cancelacion_pendiente" && (
+                <>
+                  <Text size="sm" c="dimmed">
+                    Cuando el cliente la acepte, usa “Actualizar estatus”; el servicio volverá a “Por facturar” para
+                    timbrar la nueva.
+                  </Text>
+                  <Button
+                    variant="default"
+                    loading={actualizarEstatus.isPending}
+                    onClick={async () => {
+                      // mutateAsync: al refrescarse la lista este panel puede desmontarse.
+                      const res = await actualizarEstatus.mutateAsync(undefined).catch(() => null);
+                      if (res?.estado === "cancelada" && !res.refacturada_a) onCancelada();
+                    }}
+                  >
+                    Actualizar estatus
+                  </Button>
+                </>
+              )}
               {f.refacturar_cliente_pendiente_id && f.refacturar_cliente_pendiente && !f.refacturada_a && (
                 <Button
                   color="orange"
@@ -642,6 +689,8 @@ function ErrorDeFolio({
   const [folios, setFolios] = useState<Record<string, string>>({});
   const [confirmar, setConfirmar] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
+  const [escritos] = useDebouncedValue(Object.values(folios), 400);
+  const { data: repetidas } = useRefsRepetidas(d?.cliente_id ?? null, escritos, servicioId);
 
   if (!d) return <Skeleton height={200} />;
   const destinos = d.concepto.folios.filter((x) => !x.sin_acuse);
@@ -654,6 +703,11 @@ function ErrorDeFolio({
     }))
     .filter((c) => c.folio && c.folio !== c.actual);
   const nombre = `${factura.serie ?? ""}${factura.folio ?? ""}`;
+  /** Sin cambiar: lo que ya se sabía del folio timbrado; al escribir otro, se consulta. */
+  const repetidaEn = (x: (typeof destinos)[number]) => {
+    const v = valor(x.viaje_id, x.folio).trim();
+    return v === (x.folio ?? "") ? x.repetida_en : repetidas?.[normalizarRef(v)];
+  };
 
   async function ejecutar() {
     setTrabajando(true);
@@ -719,18 +773,20 @@ function ErrorDeFolio({
         </Text>
       ) : (
         destinos.map((x) => (
-          <TextInput
-            key={x.viaje_id}
-            size="xs"
-            label={x.destino}
-            description={x.folio ? `En la factura: ${x.folio}` : "Sin folio en la factura"}
-            placeholder="REF / folio correcto"
-            value={valor(x.viaje_id, x.folio)}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              setFolios((prev) => ({ ...prev, [x.viaje_id]: v }));
-            }}
-          />
+          <Stack key={x.viaje_id} gap={4}>
+            <TextInput
+              size="xs"
+              label={x.destino}
+              description={x.folio ? `En la factura: ${x.folio}` : "Sin folio en la factura"}
+              placeholder="REF / folio correcto"
+              value={valor(x.viaje_id, x.folio)}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                setFolios((prev) => ({ ...prev, [x.viaje_id]: v }));
+              }}
+            />
+            <AvisoRefRepetida folio={valor(x.viaje_id, x.folio)} servicios={repetidaEn(x)} />
+          </Stack>
         ))
       )}
       {Number(factura.total) > 1000 && (
@@ -761,6 +817,11 @@ function ErrorDeFolio({
                 <b>{c.folio}</b>
               </Text>
             ))}
+            {destinos
+              .filter((x) => cambios.some((c) => c.viaje_id === x.viaje_id))
+              .map((x) => (
+                <AvisoRefRepetida key={x.viaje_id} folio={valor(x.viaje_id, x.folio)} servicios={repetidaEn(x)} />
+              ))}
           </Stack>
           <Group justify="flex-end">
             <Button variant="default" disabled={trabajando} onClick={() => setConfirmar(false)}>

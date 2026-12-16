@@ -250,6 +250,18 @@ class ServicioSimilarOut(BaseModel):
     destinos: list[str]
 
 
+class ServicioConRefOut(BaseModel):
+    servicio_id: uuid.UUID
+    numero: int
+    fecha: date
+    factura_folio: str | None = None
+
+
+class RefRepetidaOut(BaseModel):
+    ref: str
+    servicios: list[ServicioConRefOut]
+
+
 class ServicioListItemOut(BaseModel):
     id: uuid.UUID
     numero: int
@@ -279,6 +291,8 @@ class ServicioListItemOut(BaseModel):
     factura_envio_error: str | None = None
     # Mismo destino 1 o 2 días antes o después (solo en las vistas de "Facturar pasados").
     similares: list[ServicioSimilarOut] = []
+    # La misma REF ya está en otro servicio del cliente (mismas vistas).
+    refs_repetidas: list[RefRepetidaOut] = []
 
 
 class ConteosOut(BaseModel):

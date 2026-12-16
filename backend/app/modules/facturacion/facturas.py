@@ -335,6 +335,77 @@ def _marcar_cancelada(session: Session, factura: Factura) -> None:
         session.add(servicio)
 
 
+# --- Folios (REF) repetidos ---------------------------------------------------
+
+
+def _refs_timbradas(factura: Factura) -> list[str]:
+    """REF que quedaron escritas en el CFDI (renglón "REF: 5151, 5152" del concepto)."""
+    items = (factura.payload or {}).get("Items") or []
+    refs: list[str] = []
+    for item in items:
+        for renglon in re.findall(r"\bREF:[ \t]*(.+)", item.get("Description") or "", flags=re.IGNORECASE):
+            refs += [r.strip() for r in renglon.split(",") if r.strip() and r.strip() != "—"]
+    return refs
+
+
+def folios_repetidos(session: Session) -> list[dict]:
+    """Facturas vigentes de la app que comparten REF con otra del mismo cliente, agrupadas por REF
+    (panel temporal de corrección en "Facturar pasados"). Solo lectura.
+
+    Cuenta la REF capturada y la que se timbró en el concepto. No entran las del sandbox (no existen
+    en Facturama producción), las de $0 ni las ya refacturadas a otra razón social."""
+    from app.modules.cobranza.models import PagoAplicacion
+    from app.modules.servicios.referencias import normalizar_ref, usa_ref
+
+    filas = session.exec(
+        select(Factura, Servicio, Cliente)
+        .join(Servicio, Factura.servicio_id == Servicio.id)
+        .join(Cliente, Factura.cliente_id == Cliente.id)
+        .where(
+            Factura.origen != ORIGEN_FACTURADOR,
+            Factura.estado.in_([EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente]),
+            Factura.refacturada_a_id.is_(None),
+            Factura.timbrado_at >= ENVIO_EN_BLOQUE_DESDE,
+            Servicio.timbrado_modo != "cero",
+        )
+        .order_by(Servicio.fecha, Servicio.numero)
+    ).all()
+    grupos: dict[tuple[uuid.UUID, str], dict] = {}
+    for f, s, c in filas:
+        viajes = session.exec(select(Viaje).where(Viaje.servicio_id == s.id).order_by(Viaje.orden)).all()
+        capturadas = [r for r in folios_por_viaje(session, s, list(viajes)).values() if r] if usa_ref(c) else []
+        norm_capturadas = {normalizar_ref(r) for r in capturadas}
+        por_norm = {normalizar_ref(r): r for r in [*_refs_timbradas(f), *capturadas]}
+        for norm, ref in por_norm.items():
+            grupo = grupos.setdefault((c.id, norm), {"cliente": c, "ref": ref, "filas": []})
+            grupo["filas"].append((f, s, viajes, norm in norm_capturadas))
+
+    res = []
+    for grupo in grupos.values():
+        if len(grupo["filas"]) < 2:
+            continue
+        facturas = []
+        for f, s, viajes, capturada in grupo["filas"]:
+            destinos = [session.get(Lugar, v.destino_lugar_id) for v in viajes if v.destino_lugar_id]
+            con_pago = session.exec(select(PagoAplicacion).where(PagoAplicacion.factura_id == f.id)).first() is not None
+            facturas.append({
+                **_resumen(f, s, grupo["cliente"]),
+                "servicio_fecha": s.fecha,
+                "destinos": [d.nombre for d in destinos if d is not None],
+                "con_pago": con_pago,
+                # La REF repetida solo está en el texto del concepto (escrito a mano), no en el acuse.
+                "solo_en_concepto": not capturada,
+                "folios_nuevos": list(((f.refacturar_folios or {}).get("folios") or {}).values()),
+            })
+        res.append({
+            "cliente_id": grupo["cliente"].id,
+            "cliente_nombre": grupo["cliente"].nombre_comercial,
+            "ref": grupo["ref"],
+            "facturas": facturas,
+        })
+    return sorted(res, key=lambda g: (g["cliente_nombre"], g["ref"]))
+
+
 # --- Refacturar --------------------------------------------------------------
 
 

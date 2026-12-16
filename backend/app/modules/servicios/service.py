@@ -428,6 +428,11 @@ def list_servicios(
         .offset((page - 1) * size)
         .limit(size)
     ).all()
+    refs_repetidas: dict[uuid.UUID, list[dict]] = {}
+    if vista in ("pasados", "facturados"):
+        from app.modules.servicios.referencias import repetidas_por_servicio
+
+        refs_repetidas = repetidas_por_servicio(session, list(servicios))
 
     items = []
     for s in servicios:
@@ -485,6 +490,7 @@ def list_servicios(
                 factura_destinatarios=factura["envio_destinatarios"] if factura else None,
                 factura_envio_error=factura["envio_error"] if factura else None,
                 similares=similares,
+                refs_repetidas=refs_repetidas.get(s.id, []),
             )
         )
     return items, total

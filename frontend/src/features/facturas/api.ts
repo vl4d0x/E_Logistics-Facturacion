@@ -212,6 +212,34 @@ export async function descargarFactura(id: string, formato: "pdf" | "xml") {
   URL.revokeObjectURL(url);
 }
 
+// --- Folios (REF) repetidos entre facturas ya timbradas (panel temporal de Facturar pasados) ----
+
+export interface FacturaFolioRepetido extends FacturaResumen {
+  servicio_id: string;
+  servicio_fecha: string;
+  destinos: string[];
+  /** Tiene pagos aplicados: no se puede cancelar hasta revertirlos. */
+  con_pago: boolean;
+  /** La REF repetida solo está en el concepto escrito a mano, no en el folio capturado. */
+  solo_en_concepto: boolean;
+  /** Corrección ya pedida, en espera de que el cliente acepte la cancelación. */
+  folios_nuevos: string[];
+}
+
+export interface GrupoFolioRepetido {
+  cliente_id: string;
+  cliente_nombre: string;
+  ref: string;
+  facturas: FacturaFolioRepetido[];
+}
+
+export function useFoliosRepetidos() {
+  return useQuery({
+    queryKey: ["facturas", "folios-repetidos"],
+    queryFn: () => api.get<GrupoFolioRepetido[]>("/api/v1/facturas/folios-repetidos"),
+  });
+}
+
 // --- "Enviar todas": facturas timbradas aquí que todavía no le llegan al cliente ---------------
 
 export interface FacturaPorEnviar extends FacturaResumen {

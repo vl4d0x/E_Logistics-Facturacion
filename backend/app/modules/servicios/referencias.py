@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 from sqlmodel import Session, select
 
-from app.modules.catalogos.models import Lugar
+from app.modules.catalogos.models import Cliente, Lugar, ModoAcuse
 from app.modules.facturacion.models import EstadoFactura, Factura
 from app.modules.servicios.models import Acuse, EstadoServicio, Servicio, TipoAcuse, Viaje
 
@@ -91,6 +91,35 @@ def refs_repetidas(
         for it in items:
             it["factura_folio"] = _factura_folio(session, it["servicio_id"])
         res[ref] = items
+    return res
+
+
+def usa_ref(cliente: Cliente) -> bool:
+    """Clientes que trabajan con REF (la llevan en el concepto o la piden como acuse)."""
+    return cliente.requiere_folio_concepto or cliente.modo_acuse == ModoAcuse.referencia
+
+
+def repetidas_por_servicio(session: Session, servicios: list[Servicio]) -> dict[uuid.UUID, list[dict]]:
+    """Para una lista de servicios: {servicio_id: [{"ref", "servicios": [los otros que la llevan]}]}.
+    Consulta una vez por cliente (no una por servicio)."""
+    from app.modules.facturacion.validar import folios_por_viaje
+
+    por_cliente: dict[uuid.UUID, dict[uuid.UUID, dict[str, str]]] = {}
+    for s in servicios:
+        cliente = session.get(Cliente, s.cliente_id)
+        if cliente is None or not usa_ref(cliente):
+            continue
+        viajes = session.exec(select(Viaje).where(Viaje.servicio_id == s.id).order_by(Viaje.orden)).all()
+        refs = {normalizar_ref(f): f for f in folios_por_viaje(session, s, list(viajes)).values() if f}
+        if refs:
+            por_cliente.setdefault(s.cliente_id, {})[s.id] = refs
+    res: dict[uuid.UUID, list[dict]] = {}
+    for cliente_id, de_servicios in por_cliente.items():
+        usos = refs_repetidas(session, cliente_id, [r for refs in de_servicios.values() for r in refs])
+        for servicio_id, refs in de_servicios.items():
+            for norm, ref in refs.items():
+                if otros := [x for x in usos.get(norm, []) if x["servicio_id"] != servicio_id]:
+                    res.setdefault(servicio_id, []).append({"ref": ref, "servicios": otros})
     return res
 
 

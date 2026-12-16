@@ -163,6 +163,13 @@ export interface ServicioListItem {
   factura_envio_error?: string | null;
   /** Mismo destino 1 o 2 días antes o después (vistas de Facturar pasados). */
   similares?: ServicioSimilar[];
+  /** REF de este servicio que ya está en otro del mismo cliente (mismas vistas). */
+  refs_repetidas?: RefRepetida[];
+}
+
+export interface RefRepetida {
+  ref: string;
+  servicios: { servicio_id: string; numero: number; fecha: string; factura_folio: string | null }[];
 }
 
 export interface ServicioSimilar {

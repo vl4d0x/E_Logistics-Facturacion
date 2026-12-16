@@ -97,6 +97,12 @@ def envio_pendiente(session: Session = Depends(get_session)) -> dict[str, Any]:
     return svc.envio_pendiente(session)
 
 
+@router.get("/folios-repetidos")
+def folios_repetidos(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    """Facturas vigentes timbradas con la misma REF, agrupadas (solo lectura)."""
+    return svc.folios_repetidos(session)
+
+
 @router.post("/enviar-pendientes")
 def enviar_pendientes(
     body: EnviarPendientesIn,
