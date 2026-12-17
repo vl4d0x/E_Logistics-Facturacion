@@ -612,8 +612,11 @@ def tabla_desglose_html(filas: list[tuple[str, Decimal]], subtotal: Decimal) -> 
     )
 
 
-def _cuerpo_correo(session: Session, factura: Factura, servicio: Servicio, cliente: Cliente) -> str:
-    """Texto de la plantilla del cliente + la tabla del desglose de precio (si está completo)."""
+def _cuerpo_correo(
+    session: Session, factura: Factura, servicio: Servicio, cliente: Cliente, mensaje: str | None = None
+) -> str:
+    """Texto de la plantilla del cliente + el mensaje de este envío (opcional) + la tabla del desglose
+    de precio (si está completo)."""
     viajes = session.exec(select(Viaje).where(Viaje.servicio_id == servicio.id).order_by(Viaje.orden)).all()
     nombre_lugar = {}
     for v in viajes:
@@ -639,6 +642,8 @@ def _cuerpo_correo(session: Session, factura: Factura, servicio: Servicio, clien
         plantilla = padre.plantilla_correo
     texto = texto_correo(plantilla, valores)
     cuerpo = "<p>" + html.escape(texto).replace("\n", "<br>") + "</p>"
+    if mensaje and mensaje.strip():
+        cuerpo += "<p>" + html.escape(mensaje.strip()).replace("\n", "<br>") + "</p>"
 
     desglose = desglose_por_destino(viajes, Decimal(factura.subtotal))
     if desglose and all(m is not None for _v, m in desglose):
@@ -743,7 +748,8 @@ def _adjuntos_evidencia(
     return adjuntos + otros
 
 
-def enviar(session: Session, factura: Factura, para: list[str] | None) -> Factura:
+def enviar(session: Session, factura: Factura, para: list[str] | None, mensaje: str | None = None) -> Factura:
+    """`mensaje`: texto opcional solo para este correo (no se guarda ni cambia la plantilla del cliente)."""
     if factura.estado not in {EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente}:
         raise AppError("conflict", "Solo se envían facturas vigentes", 409)
     exigir_de_la_app(factura, "envíala")
@@ -775,7 +781,7 @@ def enviar(session: Session, factura: Factura, para: list[str] | None) -> Factur
         enviados = enviar_correo(
             destinatarios=destinatarios,
             asunto=asunto_factura(factura, cliente),
-            html=_cuerpo_correo(session, factura, servicio, cliente),
+            html=_cuerpo_correo(session, factura, servicio, cliente, mensaje),
             adjuntos=adjuntos,
         )
     except AppError as exc:

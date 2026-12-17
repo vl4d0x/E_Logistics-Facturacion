@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from app.core.db import get_session
@@ -38,6 +38,7 @@ class RefacturarClienteIn(BaseModel):
 
 class EnviarIn(BaseModel):
     to: list[str] | None = None
+    mensaje: str | None = Field(default=None, max_length=2000)
 
 
 def _registrar_envio(session: Session, user: Usuario, factura_id: uuid.UUID, via: str | None = None) -> None:
@@ -146,7 +147,7 @@ def enviar(
     session: Session = Depends(get_session),
     user: Usuario = Depends(require_role(RolUsuario.admin)),
 ) -> dict[str, Any]:
-    factura = svc.enviar(session, svc.get_factura(session, factura_id), body.to)
+    factura = svc.enviar(session, svc.get_factura(session, factura_id), body.to, body.mensaje)
     _registrar_envio(session, user, factura.id)
     return svc.detalle(session, factura)
 

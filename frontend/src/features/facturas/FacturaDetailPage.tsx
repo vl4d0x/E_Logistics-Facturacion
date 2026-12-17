@@ -16,6 +16,7 @@ import {
   usePdfFactura,
 } from "./api";
 import { CancelarFacturaModal } from "./components/CancelarFacturaModal";
+import { MensajeCorreoInput } from "./components/MensajeCorreoInput";
 import { RefacturarAClienteModal } from "./components/RefacturarAClienteModal";
 import { RefacturarModal } from "./components/RefacturarModal";
 import { ESTADO_FACTURA, pesos } from "./format";
@@ -33,6 +34,7 @@ export function FacturaDetailPage() {
   const [refacturando, setRefacturando] = useState(false);
   const [otroCliente, setOtroCliente] = useState<{ id: string; nombre: string } | null>(null);
   const [destinatarios, setDestinatarios] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState("");
   const [duplicando, setDuplicando] = useState(false);
   const [fechaDuplicado, setFechaDuplicado] = useState(hoyMexico());
   const delFacturador = f?.origen === "facturador";
@@ -202,7 +204,9 @@ export function FacturaDetailPage() {
                   label="Destinatarios (separados por coma)"
                   value={correos}
                   onChange={(e) => setDestinatarios(e.currentTarget.value)}
+                  mb="xs"
                 />
+                <MensajeCorreoInput value={mensaje} onChange={setMensaje} />
                 {f.enviado_at && (
                   <Text size="sm" c="dimmed" mt="xs">
                     Enviado el {new Date(f.enviado_at).toLocaleString("es-MX")} a {f.envio_destinatarios?.join(", ")}
@@ -224,12 +228,16 @@ export function FacturaDetailPage() {
                   leftSection={<IconMail size={16} />}
                   loading={enviar.isPending}
                   onClick={() =>
-                    enviar.mutate({
-                      to: correos
-                        .split(",")
-                        .map((c) => c.trim())
-                        .filter(Boolean),
-                    })
+                    enviar.mutate(
+                      {
+                        to: correos
+                          .split(",")
+                          .map((c) => c.trim())
+                          .filter(Boolean),
+                        mensaje: mensaje.trim() || undefined,
+                      },
+                      { onSuccess: () => setMensaje("") },
+                    )
                   }
                 >
                   {f.enviado_at ? "Reenviar" : "Enviar al cliente"}

@@ -162,7 +162,7 @@ export function useRefacturarACliente(id: string) {
 export const useActualizarEstatus = (id: string) =>
   useAccionFactura<undefined>(id, "actualizar-estatus", "Estatus actualizado", "No se pudo actualizar el estatus");
 export const useEnviarFactura = (id: string) =>
-  useAccionFactura<{ to?: string[] }>(id, "enviar", "Correo enviado", "No se pudo enviar el correo");
+  useAccionFactura<{ to?: string[]; mensaje?: string }>(id, "enviar", "Correo enviado", "No se pudo enviar el correo");
 
 async function pedirArchivo(ruta: string) {
   const base = import.meta.env.VITE_API_URL ?? "http://localhost:8000";

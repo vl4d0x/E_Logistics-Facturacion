@@ -489,6 +489,10 @@ Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan c
   su hora programada o una hora después del viaje anterior. Además, la regla `horas_ubicaciones` bloquea el timbrado si
   aún falta una hora. Prueba: `test_destino_agregado_con_el_servicio_terminado_lleva_hora_en_la_carta_porte`.
 
+**16 dic 2026 — Mensaje opcional al enviar una factura** (`POST /facturas/{id}/enviar`, campo `mensaje`, máx. 2000)
+- En el detalle de la factura (también al reenviar) y en Facturar pasados. Va después del texto del cliente y antes de la
+  tabla del desglose, solo en ese envío: no se guarda ni cambia la plantilla. "Enviar todas" y los REP no lo llevan.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

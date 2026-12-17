@@ -110,3 +110,20 @@ def test_correo_con_plantilla_del_cliente_y_tabla_del_desglose(client: TestClien
     assert "-&gt; TIENDAS EXPRESS" in html
     assert "Factura #7 del 3 de octubre del 2026" in html
     assert "<table" in html and "Tiendas Express" in html and "$1,650.00" in html
+
+    # Mensaje opcional: va entre el texto del cliente y la tabla, escapado, y solo en ese envío.
+    r = client.post(
+        f"{API}/facturas/{factura['id']}/enviar",
+        json={"to": ["c@x.mx"], "mensaje": "  Va corregida\n<b>Saludos</b> {folio} "},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    con_mensaje = enviado.call_args.args[0]["html"]
+    parrafo = "<p>Va corregida<br>&lt;b&gt;Saludos&lt;/b&gt; {folio}</p>"
+    assert con_mensaje == html.replace("<table", parrafo + "<table", 1)
+    client.post(f"{API}/facturas/{factura['id']}/enviar", json={"to": ["c@x.mx"], "mensaje": "   "}, headers=h)
+    assert enviado.call_args.args[0]["html"] == html
+    largo = client.post(
+        f"{API}/facturas/{factura['id']}/enviar", json={"to": ["c@x.mx"], "mensaje": "a" * 2001}, headers=h
+    )
+    assert largo.status_code == 422

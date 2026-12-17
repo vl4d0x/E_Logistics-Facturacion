@@ -45,6 +45,7 @@ import {
   useTerminarConFecha,
 } from "../facturacion/api";
 import { MercanciasEditable } from "../facturacion/components/EdicionFacturar";
+import { MensajeCorreoInput } from "../facturas/components/MensajeCorreoInput";
 import { RefacturarAClienteModal } from "../facturas/components/RefacturarAClienteModal";
 import {
   useActualizarEstatus,
@@ -497,6 +498,7 @@ function FacturaTimbrada({
   const pdf = usePdfFactura(facturaId, true);
   const enviar = useEnviarFactura(facturaId);
   const [correos, setCorreos] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState("");
   const [corrigiendo, setCorrigiendo] = useState(corregirFolio);
   const actualizarEstatus = useActualizarEstatus(facturaId);
   const [otroCliente, setOtroCliente] = useState<{ id: string; nombre: string } | null>(null);
@@ -610,6 +612,7 @@ function FacturaTimbrada({
                     value={destinatarios}
                     onChange={(e) => setCorreos(e.currentTarget.value)}
                   />
+                  <MensajeCorreoInput size="xs" value={mensaje} onChange={setMensaje} />
                   {f.envio_destinatarios && !f.envio_error && (
                     <Text size="xs" c="dimmed">
                       Solo se envió de prueba a {f.envio_destinatarios.join(", ")}.
@@ -625,12 +628,16 @@ function FacturaTimbrada({
                     loading={enviar.isPending}
                     disabled={!destinatarios.trim()}
                     onClick={() =>
-                      enviar.mutate({
-                        to: destinatarios
-                          .split(",")
-                          .map((c) => c.trim())
-                          .filter(Boolean),
-                      })
+                      enviar.mutate(
+                        {
+                          to: destinatarios
+                            .split(",")
+                            .map((c) => c.trim())
+                            .filter(Boolean),
+                          mensaje: mensaje.trim() || undefined,
+                        },
+                        { onSuccess: () => setMensaje("") },
+                      )
                     }
                   >
                     Enviar al cliente
