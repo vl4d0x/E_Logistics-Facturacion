@@ -1,13 +1,13 @@
 """Lógica de negocio de servicios y viajes — `fase-2-servicios`, `02 §3.7-3.10/§4/§5`."""
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from sqlmodel import Session, func, select
 
 from app.core.errors import AppError
 from app.core.models import utcnow
-from app.core.tiempo import horarios_del_dia, hoy_mx, mx_a_utc
+from app.core.tiempo import a_hora_mx, ahora_mx, horarios_del_dia, hoy_mx, mx_a_utc
 from app.modules.auth.models import Usuario
 from app.modules.catalogos.models import (
     Cliente,
@@ -670,6 +670,55 @@ def acomodar_fechas_futuras(session: Session, servicio: Servicio) -> list[int]:
     if viajes:
         session.commit()
     return [v.orden for v in viajes]
+
+
+def _momento_viaje(viaje: Viaje) -> datetime | None:
+    """Hora local real de un viaje terminado (la misma que usa la Carta Porte)."""
+    if viaje.terminado_at is None:
+        return None
+    if viaje.destino_lugar_id and viaje.hora_llegada is not None:
+        return datetime.combine(viaje.fecha, viaje.hora_llegada)
+    return a_hora_mx(viaje.terminado_at)
+
+
+def terminar_viajes_rezagados(session: Session, servicio: Servicio) -> list[int]:
+    """Antes de validar/timbrar: un destino agregado cuando el servicio ya estaba terminado se
+    queda "pendiente" y sin hora; la Carta Porte sale sin `FechaHoraSalidaLlegada` y Facturama
+    responde un 500 genérico ("Este proceso necesita atención"). Se termina con su hora
+    programada o, si no tiene, una hora después del viaje anterior (sin pasarse del siguiente,
+    del día ni de ahora). Devuelve el `orden` de los viajes ajustados (ya guardados)."""
+    if servicio.estado != EstadoServicio.terminado or datos_fiscales_bloqueados(session, servicio):
+        return []
+    viajes = session.exec(select(Viaje).where(Viaje.servicio_id == servicio.id).order_by(Viaje.orden)).all()
+    ajustados: list[int] = []
+    for i, viaje in enumerate(viajes):
+        if viaje.terminado_at is not None or viaje.fecha > hoy_mx():
+            continue
+        previo = _momento_viaje(viajes[i - 1]) if i else None
+        siguiente = next((m for v in viajes[i + 1 :] if (m := _momento_viaje(v)) is not None), None)
+        programada = viaje.hora_llegada_programada if viaje.destino_lugar_id else viaje.hora_salida_programada
+        if programada is not None:
+            momento = datetime.combine(viaje.fecha, programada)
+        else:
+            momento = datetime.combine(viaje.fecha, time(9, 0))
+            if previo is not None and previo.date() == viaje.fecha:
+                momento = previo + timedelta(hours=1)
+            topes = [momento, datetime.combine(viaje.fecha, time(23, 59)), ahora_mx()]
+            if siguiente is not None:
+                topes.append(siguiente)
+            momento = min(topes).replace(microsecond=0)
+            if previo is not None and previo.date() == viaje.fecha:
+                momento = max(momento, previo)
+        viaje.estado = EstadoViaje.terminado
+        viaje.terminado_at = mx_a_utc(momento)
+        if viaje.destino_lugar_id:
+            viaje.hora_llegada = momento.time()
+        viaje.updated_at = utcnow()
+        session.add(viaje)
+        ajustados.append(viaje.orden)
+    if ajustados:
+        session.commit()
+    return ajustados
 
 
 def duplicar_servicio(

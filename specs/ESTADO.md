@@ -481,6 +481,14 @@ Dato útil del reporte real (2026): CHEMITAL, FARMABIOT y LESAFFRE se facturan c
 - Pruebas: `test_comprobantes_de_pago_lista_descarga_y_acuse`, `test_enviar_rep_en_modo_prueba_…` + Playwright local con
   Facturama falso (1280 y 390 px). **No se probó contra Facturama real** (el acuse y la cancelación de REP tampoco).
 
+**16 dic 2026 — "Este proceso necesita atención… 800 351 0250" al timbrar** (#162 y #163 de Chemital)
+- Es un **500 genérico de Facturama** cuando una ubicación de la Carta Porte va **sin `FechaHoraSalidaLlegada`**
+  (reproducido en sandbox con el payload real y receptor `EKU9003173C9`: sin hora falla, con hora timbra).
+- Causa: un destino agregado con el servicio **ya terminado** quedaba `pendiente` y sin hora.
+- Arreglo: `servicios.service.terminar_viajes_rezagados` (se llama al abrir Facturar, validar y timbrar) lo termina con
+  su hora programada o una hora después del viaje anterior. Además, la regla `horas_ubicaciones` bloquea el timbrado si
+  aún falta una hora. Prueba: `test_destino_agregado_con_el_servicio_terminado_lleva_hora_en_la_carta_porte`.
+
 ## 3. Pendientes conocidos
 
 - ✅ Datos fiscales de clientes: Vlad corrigió razón social/CP de Aerzen, Lesaffre, Parautos y

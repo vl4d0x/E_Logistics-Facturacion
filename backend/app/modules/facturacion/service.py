@@ -53,6 +53,7 @@ from app.modules.servicios.models import (
 )
 from app.modules.servicios.service import (
     acomodar_fechas_futuras,
+    terminar_viajes_rezagados,
     asegurar_mercancia_default,
     datos_fiscales_bloqueados,
     get_servicio,
@@ -79,6 +80,7 @@ def preview_impuestos(body: ImpuestosPreviewIn) -> MontosOut:
 def validar(session: Session, servicio_id: uuid.UUID) -> ValidacionOut:
     servicio = get_servicio(session, servicio_id)
     acomodar_fechas_futuras(session, servicio)
+    terminar_viajes_rezagados(session, servicio)
     cliente = session.get(Cliente, servicio.cliente_id)
     checks = validar_servicio(session, servicio)
     ok = not any(c.nivel == "error" for c in checks)
@@ -237,6 +239,7 @@ def _ubicaciones(
 def construir_detalle_facturacion(session: Session, servicio_id: uuid.UUID) -> FacturacionDetalleOut:
     servicio = get_servicio(session, servicio_id)
     acomodar_fechas_futuras(session, servicio)
+    terminar_viajes_rezagados(session, servicio)
     if modo_timbrado(servicio) == "cero" and not servicio.sin_carta_porte:
         asegurar_mercancia_default(session, servicio)  # 1 kg de preservativos de alimentos
     cliente = session.get(Cliente, servicio.cliente_id)
@@ -576,6 +579,7 @@ def facturar(session: Session, servicio_id: uuid.UUID, body: FacturarIn, current
         raise AppError("conflict", "Ya existe una factura vigente para este servicio", 409)
 
     acomodar_fechas_futuras(session, servicio)
+    terminar_viajes_rezagados(session, servicio)
     checks = validar_servicio(session, servicio)
     if any(c.nivel == "error" for c in checks):
         raise AppError(

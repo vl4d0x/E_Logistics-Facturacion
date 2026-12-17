@@ -498,3 +498,33 @@ def test_cambiar_fecha_del_servicio_mueve_sus_viajes(client: TestClient, admin_u
     assert r.status_code == 200, r.text
     detalle = client.get(f"{API}/servicios/{servicio['id']}", headers=headers).json()
     assert {v["fecha"] for v in detalle["viajes"]} == {"2026-10-05"}
+
+
+def test_destino_agregado_con_el_servicio_terminado_lleva_hora_en_la_carta_porte(
+    client: TestClient, admin_user: Usuario
+):
+    """Caso real (#162, 16 dic 2026): el destino agregado después de terminar quedaba sin
+    `FechaHoraSalidaLlegada` y Facturama respondía 500 "Este proceso necesita atención"."""
+    headers = _auth_headers(client, admin_user.email)
+    cat = _setup_catalogos(client, headers, poliza=True)
+    servicio = client.post(f"{API}/servicios", json=_servicio_payload(cat), headers=headers).json()
+    sid = servicio["id"]
+    r = client.post(f"{API}/servicios/{sid}/terminar-con-fecha", headers=headers)
+    assert r.status_code == 200, r.text
+    nuevo = client.post(
+        f"{API}/servicios/{sid}/viajes",
+        json={"tipo": "entrega", "destino_lugar_id": cat["destino"]["id"], "distancia_km": 70},
+        headers=headers,
+    )
+    assert nuevo.status_code in (200, 201), nuevo.text
+    client.get(f"{API}/servicios/{sid}/validar", headers=headers)
+
+    viajes = client.get(f"{API}/servicios/{sid}", headers=headers).json()["viajes"]
+    assert [v["estado"] for v in viajes] == ["terminado"] * 3
+    assert [v["hora_llegada"] for v in viajes] == [None, "10:00:00", "11:00:00"]
+    detalle = client.get(f"{API}/servicios/{sid}/facturacion", headers=headers).json()
+    assert [u["fecha_hora"] for u in detalle["ubicaciones"]] == [
+        "2026-10-03T09:00:00",
+        "2026-10-03T10:00:00",
+        "2026-10-03T11:00:00",
+    ]

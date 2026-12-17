@@ -23,6 +23,7 @@ from app.modules.servicios.models import (
     EstadoViaje,
     Servicio,
     TipoAcuse,
+    TipoViaje,
     Viaje,
     ViajeMercancia,
 )
@@ -315,6 +316,28 @@ def validar_servicio(session: Session, servicio: Servicio) -> list[ValidacionChe
             )
         else:
             checks.append(_ok("horas_programadas", "viajes"))
+
+    # --- Hora de cada ubicación (normal): sin ella Facturama falla con un 500 que no dice la causa ---
+    if not anticipado and servicio.estado == EstadoServicio.terminado and not servicio.sin_carta_porte:
+        sin_hora = [
+            v.orden
+            for v in viajes
+            if v.terminado_at is None
+            and (
+                (v.tipo != TipoViaje.entrega and v.origen_lugar_id and not v.hora_salida_programada)
+                or (v.tipo != TipoViaje.recoleccion and v.destino_lugar_id and not v.hora_llegada_programada)
+            )
+        ]
+        if sin_hora:
+            checks.append(
+                _error(
+                    "horas_ubicaciones",
+                    f"Falta la hora del viaje {', '.join(str(o) for o in sin_hora)}; ponla en Ruta y ubicaciones",
+                    "viajes",
+                )
+            )
+        else:
+            checks.append(_ok("horas_ubicaciones", "viajes"))
 
     # --- km_reportado vs distancia_km (solo normal) ---
     if not anticipado:
