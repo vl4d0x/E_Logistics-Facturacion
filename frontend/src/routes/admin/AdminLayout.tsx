@@ -6,6 +6,7 @@ import {
   IconCoin,
   IconFileInvoice,
   IconFileSpreadsheet,
+  IconGasStation,
   IconHistory,
   IconLayoutDashboard,
   IconLogout,
@@ -56,6 +57,7 @@ const NAV_ITEMS: NavItem[] = [
     to: "/admin/facturar-pasados",
     icon: IconCalendarCheck,
   },
+  { label: "Gasolina", subtitle: "Cargas por servicio y Excel", to: "/admin/gasolina", icon: IconGasStation },
   { label: "Facturas", subtitle: "CFDI timbrados", to: "/admin/facturas", icon: IconReceipt },
   { label: "Cobranza", subtitle: "Pagos y REP", to: "/admin/cobranza", icon: IconCoin },
   {

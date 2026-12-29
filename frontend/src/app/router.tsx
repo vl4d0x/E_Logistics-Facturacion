@@ -18,6 +18,7 @@ import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { EstadisticasPage } from "../features/estadisticas/EstadisticasPage";
 import { UsuariosPage } from "../routes/admin/configuracion/UsuariosPage";
 import { HistorialPage } from "../features/historial/HistorialPage";
+import { GasolinaPage } from "../features/combustible/GasolinaPage";
 import { FacturasPage } from "../features/facturas/FacturasPage";
 import { FacturarExcelPage } from "../features/registroExcel/FacturarExcelPage";
 import { FacturarPasadosPage } from "../features/facturarPasados/FacturarPasadosPage";
@@ -70,6 +71,7 @@ export function AppRouter() {
           <Route path="facturar-pasados" element={<FacturarPasadosPage />} />
           <Route path="estadisticas" element={<EstadisticasPage />} />
           <Route path="registrar-pasados" element={<ServicioFormPage pasado />} />
+          <Route path="gasolina" element={<GasolinaPage />} />
           <Route path="historial" element={<HistorialPage />} />
           <Route path="facturas" element={<FacturasPage />} />
           <Route path="facturas/:id" element={<FacturaDetailPage />} />
