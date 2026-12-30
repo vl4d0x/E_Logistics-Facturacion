@@ -7,10 +7,11 @@ from openpyxl import Workbook
 from sqlmodel import Session, select
 
 from app.core.errors import AppError
+from app.core.models import utcnow
 from app.core.tiempo import a_hora_mx, hoy_mx, mx_a_utc
 from app.modules.auth.models import Usuario
 from app.modules.catalogos.models import Cliente, Lugar, Operador, Unidad
-from app.modules.combustible.schemas import CargaAdminIn
+from app.modules.combustible.schemas import CargaAdminEdit, CargaAdminIn
 from app.modules.operacion.models import CargaCombustible
 from app.modules.servicios.models import EstadoServicio, Servicio, Viaje
 
@@ -26,17 +27,30 @@ def _carga_out(c: CargaCombustible) -> dict:
         "litros": c.litros,
         "precio_litro": c.precio_litro,
         "importe": c.importe,
+        "odometro_km": c.odometro_km,
+        "tanque_lleno": c.tanque_lleno,
     }
 
 
+def filtro_servicios(stmt):
+    """No cancelados, de hoy o antes (o ya terminados aunque su fecha sea posterior)."""
+    return stmt.where(Servicio.estado != EstadoServicio.cancelado).where(
+        (Servicio.fecha <= hoy_mx()) | (Servicio.estado == EstadoServicio.terminado)
+    )
+
+
+def _precio(data: CargaAdminEdit) -> Decimal:
+    return (data.importe / data.litros).quantize(Decimal("0.001"), ROUND_HALF_UP)
+
+
+def _cargada_at(data: CargaAdminEdit) -> datetime:
+    return mx_a_utc(datetime.combine(data.fecha, time(12, 0)))
+
+
 def listar(session: Session) -> list[dict]:
-    """Servicios no cancelados (del más reciente al más viejo) con sus cargas. Incluye los de hoy y
-    anteriores, y cualquiera ya terminado aunque su fecha sea posterior."""
+    """Servicios no cancelados, del más reciente al más viejo, con sus cargas."""
     servicios = session.exec(
-        select(Servicio)
-        .where(Servicio.estado != EstadoServicio.cancelado)
-        .where((Servicio.fecha <= hoy_mx()) | (Servicio.estado == EstadoServicio.terminado))
-        .order_by(Servicio.fecha.desc(), Servicio.numero.desc())
+        filtro_servicios(select(Servicio)).order_by(Servicio.fecha.desc(), Servicio.numero.desc())
     ).all()
     clientes, unidades = _por_id(session, Cliente), _por_id(session, Unidad)
     operadores, lugares = _por_id(session, Operador), _por_id(session, Lugar)
@@ -89,11 +103,28 @@ def agregar(session: Session, servicio_id: str, data: CargaAdminIn, user: Usuari
         unidad_id=servicio.unidad_id,
         operador_id=servicio.operador_id,
         litros=data.litros,
-        precio_litro=(data.importe / data.litros).quantize(Decimal("0.001"), ROUND_HALF_UP),
+        precio_litro=_precio(data),
         importe=data.importe,
-        cargada_at=mx_a_utc(datetime.combine(data.fecha, time(12, 0))),
+        odometro_km=data.odometro_km,
+        tanque_lleno=data.tanque_lleno,
+        cargada_at=_cargada_at(data),
         registrada_por=user.id,
     )
+    session.add(carga)
+    session.commit()
+    session.refresh(carga)
+    return _carga_out(carga)
+
+
+def editar(session: Session, carga_id: uuid.UUID, data: CargaAdminEdit) -> dict:
+    carga = session.get(CargaCombustible, carga_id)
+    if carga is None:
+        raise AppError("not_found", "Carga no encontrada", 404)
+    carga.litros, carga.importe, carga.precio_litro = data.litros, data.importe, _precio(data)
+    carga.odometro_km, carga.tanque_lleno = data.odometro_km, data.tanque_lleno
+    if a_hora_mx(carga.cargada_at).date() != data.fecha:  # conserva la hora que mandó el operador
+        carga.cargada_at = _cargada_at(data)
+    carga.updated_at = utcnow()
     session.add(carga)
     session.commit()
     session.refresh(carga)
@@ -108,16 +139,17 @@ def xlsx(session: Session) -> bytes:
     ws.title = "Gasolina"
     ws.append(
         ["Fecha de carga", "Servicio #", "Fecha de servicio", "Cliente", "Destinos", "Unidad",
-         "Operador", "Km del servicio", "Litros", "Precio por litro", "Importe"]
+         "Operador", "Km del servicio", "Litros", "Precio por litro", "Importe", "Odómetro", "Tanque lleno"]
     )
     for s in reversed(listar(session)):
         for i, c in enumerate(s["cargas"]):
             ws.append(
                 [c["fecha"], s["numero"], s["fecha"], s["cliente"], s["destinos"], s["unidad"],
                  s["operador"], s["km"] if i == 0 else None, float(c["litros"]),
-                 float(c["precio_litro"]), float(c["importe"])]
+                 float(c["precio_litro"]), float(c["importe"]), c["odometro_km"],
+                 {True: "Sí", False: "No"}.get(c["tanque_lleno"])]
             )
-    for columna, ancho in zip("ABCDEFGHIJK", (15, 11, 17, 24, 40, 18, 24, 16, 10, 16, 12)):
+    for columna, ancho in zip("ABCDEFGHIJKLM", (15, 11, 17, 24, 40, 18, 24, 16, 10, 16, 12, 12, 13)):
         ws.column_dimensions[columna].width = ancho
     for fila in ws.iter_rows(min_row=2):
         fila[0].number_format = fila[2].number_format = "dd/mm/yyyy"

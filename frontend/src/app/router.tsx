@@ -15,6 +15,8 @@ import { useAuth } from "../lib/useAuth";
 import type { Rol } from "../lib/auth";
 import { AdminLayout } from "../routes/admin/AdminLayout";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { AnalisisGasolinaPage } from "../features/combustible/AnalisisGasolinaPage";
+import { EstadisticasLayout } from "../features/estadisticas/EstadisticasLayout";
 import { EstadisticasPage } from "../features/estadisticas/EstadisticasPage";
 import { UsuariosPage } from "../routes/admin/configuracion/UsuariosPage";
 import { HistorialPage } from "../features/historial/HistorialPage";
@@ -69,7 +71,10 @@ export function AppRouter() {
           <Route path="servicios/:id/facturar" element={<FacturarPage />} />
           <Route path="facturar-excel" element={<FacturarExcelPage />} />
           <Route path="facturar-pasados" element={<FacturarPasadosPage />} />
-          <Route path="estadisticas" element={<EstadisticasPage />} />
+          <Route path="estadisticas" element={<EstadisticasLayout />}>
+            <Route index element={<EstadisticasPage />} />
+            <Route path="gasolina" element={<AnalisisGasolinaPage />} />
+          </Route>
           <Route path="registrar-pasados" element={<ServicioFormPage pasado />} />
           <Route path="gasolina" element={<GasolinaPage />} />
           <Route path="historial" element={<HistorialPage />} />

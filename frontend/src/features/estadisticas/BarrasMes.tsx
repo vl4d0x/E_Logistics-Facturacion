@@ -2,21 +2,26 @@
 // referencia opcional (el promedio del periodo), tooltip por barra y el mes en curso más tenue.
 import { Stack, Text, Tooltip } from "@mantine/core";
 import type { ReactNode } from "react";
-import { mesCorto, type MesFacturas } from "./api";
+import { mesCorto } from "./api";
 
-interface Props {
-  items: MesFacturas[];
-  valor: (m: MesFacturas) => number | null;
-  color: (m: MesFacturas) => string;
-  tooltip: (m: MesFacturas) => ReactNode;
+interface MesBase {
+  mes: string; // YYYY-MM
+  en_curso: boolean;
+}
+
+interface Props<T extends MesBase> {
+  items: T[];
+  valor: (m: T) => number | null;
+  color: (m: T) => string;
+  tooltip: (m: T) => ReactNode;
   referencia?: number | null;
   etiquetaReferencia?: string;
   alto: number;
   /** Etiqueta directa encima de la barra (selectiva: solo las que se indiquen). */
-  etiqueta?: (m: MesFacturas, i: number) => string | null;
+  etiqueta?: (m: T, i: number) => string | null;
 }
 
-export function BarrasMes({ items, valor, color, tooltip, referencia, etiquetaReferencia, alto, etiqueta }: Props) {
+export function BarrasMes<T extends MesBase>({ items, valor, color, tooltip, referencia, etiquetaReferencia, alto, etiqueta }: Props<T>) {
   const max = Math.max(1, referencia ?? 0, ...items.map((m) => valor(m) ?? 0)) * 1.12;
   const cada = items.length > 36 ? 6 : items.length > 18 ? 3 : items.length > 12 ? 2 : 1; // etiquetas de mes que caben
   const y = (v: number) => (v / max) * alto;

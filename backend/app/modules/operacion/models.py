@@ -69,5 +69,7 @@ class CargaCombustible(TimestampMixin, table=True):
     importe: Decimal = Field(nullable=False)
     tipo_combustible: str | None = Field(default=None)
     ticket_key: str | None = Field(default=None)
+    odometro_km: int | None = Field(default=None)  # al cargar
+    tanque_lleno: bool | None = Field(default=None)  # None = no se capturó
     cargada_at: datetime = Field(nullable=False)
     registrada_por: uuid.UUID | None = Field(default=None, foreign_key="usuario.id")

@@ -34,7 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", subtitle: "Ingresos y pendientes", to: "/admin", icon: IconLayoutDashboard },
   {
     label: "Estadísticas",
-    subtitle: "Facturas por mes contra monto facturado",
+    subtitle: "Facturación y gasolina",
     to: "/admin/estadisticas",
     icon: IconChartBar,
   },

@@ -619,3 +619,13 @@ dejar datos de prueba en la base real.
 Desde el 3 nov (PC Linux) se hace igual pero con **Postgres 16 en Docker** (§5.1), que también prueba las
 migraciones (subir, bajar y volver a subir `0016`/`0017`, con una factura existente para el relleno de
 `cliente_id`). El REP mixto (factura del Facturador + factura de la app) se timbró de verdad en el sandbox.
+
+## Gasolina (29 dic 2026)
+
+- Captura en `/admin/gasolina` (también en servicios facturados; no toca el CFDI) y análisis en
+  `/admin/estadisticas/gasolina`. Backend: `app/modules/combustible/`. Migración `0023`: odómetro y
+  tanque lleno opcionales en `carga_combustible`.
+- El rendimiento se mide **por unidad y mes**, no por viaje. El costo por servicio, cliente y destino
+  es una estimación: el gasto de la unidad en el mes repartido según los km de cada servicio. Los
+  meses de una unidad sin cargas capturadas no entran a los promedios.
+- Km/L a tanque lleno: km entre dos cargas llenas con odómetro ÷ litros repuestos.

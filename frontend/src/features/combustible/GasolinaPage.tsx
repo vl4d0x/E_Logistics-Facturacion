@@ -1,14 +1,15 @@
 // Captura rápida de gasolina: un renglón por servicio; litros + importe y Enter.
-import { ActionIcon, Button, Group, NumberInput, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Checkbox, Group, NumberInput, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconDownload, IconSearch, IconTrash } from "@tabler/icons-react";
+import { IconChartBar, IconDownload, IconPencil, IconSearch, IconTrash } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Card } from "../../components/Card";
 import { descargarArchivo } from "../../lib/descargar";
 import { fechaCorta } from "../../lib/fecha";
 import { pesos } from "../../lib/money";
 import { numberInputValue } from "../../lib/numberInput";
-import { useAgregarCarga, useEliminarCarga, useGasolina, type ServicioGasolina } from "./api";
+import { useEliminarCarga, useGasolina, useGuardarCarga, type Carga, type ServicioGasolina } from "./api";
 
 type Filtro = "sin" | "con" | "todos";
 
@@ -17,11 +18,14 @@ function avisarError(e: Error) {
 }
 
 function Renglon({ servicio }: { servicio: ServicioGasolina }) {
-  const [id, setId] = useState(() => crypto.randomUUID());
+  const [id, setId] = useState<string>(() => crypto.randomUUID());
   const [fecha, setFecha] = useState(servicio.fecha);
   const [litros, setLitros] = useState<number | null>(null);
   const [importe, setImporte] = useState<number | null>(null);
-  const agregar = useAgregarCarga();
+  const [odometro, setOdometro] = useState<number | null>(null);
+  const [lleno, setLleno] = useState(false);
+  const [editando, setEditando] = useState(false);
+  const guardarCarga = useGuardarCarga();
   const eliminar = useEliminarCarga();
 
   const completo = !!fecha && !!litros && litros > 0 && !!importe && importe > 0;
@@ -29,16 +33,34 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
   // Atrapa el error típico de capturar litros e importe al revés o un dígito de más.
   const precioRaro = precio !== null && (precio < 18 || precio > 35);
 
+  function limpiar() {
+    setId(crypto.randomUUID());
+    setEditando(false);
+    setFecha(servicio.fecha);
+    setLitros(null);
+    setImporte(null);
+    setOdometro(null);
+    setLleno(false);
+  }
+
+  function editar(c: Carga) {
+    setId(c.id);
+    setEditando(true);
+    setFecha(c.fecha);
+    setLitros(Number(c.litros));
+    setImporte(Number(c.importe));
+    setOdometro(c.odometro_km);
+    setLleno(!!c.tanque_lleno);
+  }
+
   function guardar(e: FormEvent) {
     e.preventDefault();
-    if (!completo || agregar.isPending) return;
-    agregar.mutate(
-      { servicioId: servicio.servicio_id, id, fecha, litros, importe },
+    if (!completo || guardarCarga.isPending) return;
+    guardarCarga.mutate(
+      { servicioId: servicio.servicio_id, id, editar: editando, fecha, litros, importe, odometro_km: odometro, tanque_lleno: lleno },
       {
         onSuccess: () => {
-          setId(crypto.randomUUID());
-          setLitros(null);
-          setImporte(null);
+          limpiar();
           notifications.show({ color: "green", message: `Gasolina guardada en el servicio #${servicio.numero}` });
         },
         onError: avisarError,
@@ -64,7 +86,12 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
           <Group key={c.id} gap="xs">
             <Text size="sm">
               {fechaCorta(c.fecha)} · {Number(c.litros)} L · {pesos(c.importe)} · {pesos(c.precio_litro)}/L
+              {c.odometro_km ? ` · odómetro ${c.odometro_km.toLocaleString("es-MX")}` : ""}
+              {c.tanque_lleno ? " · tanque lleno" : ""}
             </Text>
+            <ActionIcon variant="subtle" color="gray" aria-label="Editar carga" onClick={() => editar(c)}>
+              <IconPencil size={16} />
+            </ActionIcon>
             <ActionIcon
               variant="subtle"
               color="red"
@@ -72,6 +99,7 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
               onClick={() => {
                 if (window.confirm(`¿Eliminar la carga de ${pesos(c.importe)}?`)) {
                   eliminar.mutate(c.id, { onError: avisarError });
+                  if (editando && id === c.id) limpiar();
                 }
               }}
             >
@@ -102,9 +130,26 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
               value={importe ?? ""}
               onChange={(v) => setImporte(numberInputValue(v))}
             />
-            <Button type="submit" disabled={!completo} loading={agregar.isPending}>
-              {servicio.cargas.length ? "Agregar otra" : "Guardar"}
+            <NumberInput
+              label="Odómetro (opcional)"
+              inputMode="numeric"
+              allowDecimal={false}
+              allowNegative={false}
+              thousandSeparator=","
+              hideControls
+              w={160}
+              value={odometro ?? ""}
+              onChange={(v) => setOdometro(numberInputValue(v))}
+            />
+            <Checkbox label="Tanque lleno" checked={lleno} onChange={(e) => setLleno(e.currentTarget.checked)} mb={9} />
+            <Button type="submit" disabled={!completo} loading={guardarCarga.isPending}>
+              {editando ? "Guardar cambios" : servicio.cargas.length ? "Agregar otra" : "Guardar"}
             </Button>
+            {editando && (
+              <Button variant="subtle" color="gray" onClick={limpiar}>
+                Cancelar
+              </Button>
+            )}
           </Group>
         </form>
         {precio !== null && (
@@ -154,13 +199,18 @@ export function GasolinaPage() {
             { value: "todos", label: "Todos" },
           ]}
         />
-        <Button
-          variant="default"
-          leftSection={<IconDownload size={16} />}
-          onClick={() => descargarArchivo("/api/v1/export/combustible.xlsx", "gasolina.xlsx")}
-        >
-          Descargar Excel
-        </Button>
+        <Group gap="xs">
+          <Button component={Link} to="/admin/estadisticas/gasolina" variant="default" leftSection={<IconChartBar size={16} />}>
+            Ver análisis
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconDownload size={16} />}
+            onClick={() => descargarArchivo("/api/v1/export/combustible.xlsx", "gasolina.xlsx")}
+          >
+            Descargar Excel
+          </Button>
+        </Group>
       </Group>
       <TextInput
         placeholder="Buscar por cliente, unidad, operador, destino, fecha o #"
