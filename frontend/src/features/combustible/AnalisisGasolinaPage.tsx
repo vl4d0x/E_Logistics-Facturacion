@@ -202,11 +202,11 @@ export function AnalisisGasolinaPage() {
         />
       </Group>
 
-      <Alert color="blue" variant="light" icon={<IconInfoCircle size={18} />} title="Los km pueden ser estimados">
-        Si el operador no reportó los km, se usa la distancia registrada del viaje.
-        {r?.pct_km_estimados != null && ` En lo que estás viendo, ${r.pct_km_estimados}% de los km son estimados.`}
-        {!!r?.servicios_sin_km && ` ${r.servicios_sin_km} ${r.servicios_sin_km === 1 ? "servicio no tiene" : "servicios no tienen"} km.`} El rendimiento y el costo por km dependen
-        de este dato.
+      <Alert color="blue" variant="light" icon={<IconInfoCircle size={18} />} title="La exactitud depende de los km capturados">
+        El rendimiento y los costos se calculan con los km de cada destino. Si alguno está mal capturado, estos resultados
+        serán menos exactos.
+        {!!r?.servicios_sin_km &&
+          ` Hay ${r.servicios_sin_km} ${r.servicios_sin_km === 1 ? "servicio" : "servicios"} sin km en lo que estás viendo.`}
       </Alert>
 
       {isError && <Text c="red">No se pudo cargar el análisis.</Text>}
