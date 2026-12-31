@@ -10,7 +10,6 @@ import { pesos } from "../../lib/money";
 import { mesLargo } from "../estadisticas/api";
 import { BarrasMes } from "../estadisticas/BarrasMes";
 import { useAnalisisGasolina, type MesGasolina, type UnidadGasolina } from "./api";
-import { PuntosPeso } from "./PuntosPeso";
 import { Relacion } from "./Relacion";
 
 const AZUL = "#2f6fdd";
@@ -417,20 +416,6 @@ export function AnalisisGasolinaPage() {
             </Text>
           )}
 
-          <Card>
-            <Text fw={600}>Peso de la carga contra rendimiento</Text>
-            <Text size="xs" c="dimmed" mb="sm">
-              Un punto por camioneta y mes. Usa los kg capturados en el servicio, que pueden ser el peso sugerido y no el
-              real.
-            </Text>
-            {data.peso.length >= 3 ? (
-              <PuntosPeso puntos={data.peso} />
-            ) : (
-              <Text size="sm" c="dimmed">
-                Hacen falta al menos 3 puntos (camioneta y mes con gasolina, km y kg) para comparar.
-              </Text>
-            )}
-          </Card>
         </>
       )}
 

@@ -27,7 +27,7 @@ from app.modules.combustible.service import _carga_out, _por_id, filtro_servicio
 from app.modules.dashboard.estadisticas import _mes, _sumar_meses, facturas_que_cuentan
 from app.modules.facturacion.models import EstadoFactura, Factura
 from app.modules.operacion.models import CargaCombustible
-from app.modules.servicios.models import Servicio, Viaje, ViajeMercancia
+from app.modules.servicios.models import Servicio, Viaje
 
 
 # Destinos del Excel que no dicen a dónde se fue: no sirven para comparar por destino.
@@ -97,9 +97,6 @@ def analisis(
     viajes: dict[uuid.UUID, list[Viaje]] = defaultdict(list)
     for v in session.exec(select(Viaje).order_by(Viaje.orden)).all():
         viajes[v.servicio_id].append(v)
-    peso_viaje: dict[uuid.UUID, float] = defaultdict(float)
-    for viaje_id, kg in session.exec(select(ViajeMercancia.viaje_id, ViajeMercancia.peso_kg)).all():
-        peso_viaje[viaje_id] += float(kg or 0)
     cargas: dict[uuid.UUID, list[CargaCombustible]] = defaultdict(list)
     for c in session.exec(select(CargaCombustible).order_by(CargaCombustible.cargada_at)).all():
         cargas[c.servicio_id].append(c)
@@ -149,7 +146,6 @@ def analisis(
                 "operador": operadores[s.operador_id].nombre if s.operador_id in operadores else None,
                 "destinos": ", ".join(lugares[v.destino_lugar_id].nombre for v in vs if v.destino_lugar_id in lugares) or "—",
                 "km": km,
-                "peso": sum(peso_viaje[v.id] for v in vs),
                 "facturado": facturado.get(s.id),
                 "cargas": cs,
             }
@@ -166,7 +162,7 @@ def analisis(
             {
                 "id": None, "numero": None, "fecha": fecha, "mes": _mes(fecha), "unidad": nombre,
                 "cliente": _nombre_cliente(c.cliente_texto, lista_clientes), "operador": c.operador_texto,
-                "destinos": c.destino_texto or "—", "km": km, "peso": 0, "facturado": None, "cargas": [c],
+                "destinos": c.destino_texto or "—", "km": km, "facturado": None, "cargas": [c],
             }
         )
     filas.sort(key=lambda f: (f["fecha"], f["numero"] or 0))
@@ -362,22 +358,7 @@ def analisis(
         "unidades": sorted(de_servicios("unidad"), key=lambda r: -r["cobrado"]),
     }
 
-    # 8) Carga contra rendimiento: un punto por unidad y mes
-    peso = []
-    for (nombre, mes), fs in agrupar(lambda f: (f["unidad"], f["mes"])).items():
-        con_peso = [f["peso"] for f in fs if f["peso"] > 0]
-        rend = _resumen(fs)["km_litro"]
-        if con_peso and rend:
-            peso.append(
-                {
-                    "unidad": nombre,
-                    "mes": mes,
-                    "kg_promedio": round(sum(con_peso) / len(con_peso), 1),
-                    "km_litro": rend,
-                }
-            )
-
     return {
         "opciones": opciones, "resumen": resumen, "meses": meses, "unidades": por_unidad,
-        "clientes": por_cliente, "destinos": por_destino, "peso": peso, "comparar": comparar,
+        "clientes": por_cliente, "destinos": por_destino, "comparar": comparar,
     }

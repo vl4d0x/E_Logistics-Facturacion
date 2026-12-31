@@ -87,13 +87,6 @@ export interface UnidadGasolina extends Resumen {
   detalle: DetalleServicio[];
 }
 
-export interface PuntoPeso {
-  unidad: string;
-  mes: string;
-  kg_promedio: number;
-  km_litro: number;
-}
-
 export interface MesRelacion {
   mes: string;
   en_curso: boolean;
@@ -131,7 +124,6 @@ export interface Analisis {
     facturado_promedio: number | null;
     pct_facturado: number | null;
   }[];
-  peso: PuntoPeso[];
 }
 
 const KEY = ["combustible"];
