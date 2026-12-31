@@ -286,18 +286,21 @@ export function AnalisisGasolinaPage() {
             vacio="En este periodo no hay servicios facturados en la app con gasolina capturada."
           />
 
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-            <GraficaMes titulo="Gasolina por mes" items={data.meses} valor={(m) => m.gasto} formato={sinCentavos} color={AZUL} />
-            <GraficaMes titulo="Facturado por mes" items={data.meses} valor={(m) => m.facturado} formato={sinCentavos} />
-            <GraficaMes
-              titulo="Gasolina como % de lo facturado"
-              items={data.meses}
-              valor={(m) => m.pct_facturado}
-              formato={(v) => pct(v)}
-              color={AZUL}
-            />
-            <GraficaMes titulo="Precio promedio por litro" items={data.meses} valor={(m) => m.precio_litro} formato={pesos} />
-          </SimpleGrid>
+          {/* Con un solo mes elegido no hay nada que comparar mes por mes. */}
+          {data.meses.length > 1 && (
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+              <GraficaMes titulo="Gasolina por mes" items={data.meses} valor={(m) => m.gasto} formato={sinCentavos} color={AZUL} />
+              <GraficaMes titulo="Facturado por mes" items={data.meses} valor={(m) => m.facturado} formato={sinCentavos} />
+              <GraficaMes
+                titulo="Gasolina como % de lo facturado"
+                items={data.meses}
+                valor={(m) => m.pct_facturado}
+                formato={(v) => pct(v)}
+                color={AZUL}
+              />
+              <GraficaMes titulo="Precio promedio por litro" items={data.meses} valor={(m) => m.precio_litro} formato={pesos} />
+            </SimpleGrid>
+          )}
 
           <Text size="xs" c="dimmed">
             {unidadId

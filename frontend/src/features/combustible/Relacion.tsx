@@ -175,6 +175,8 @@ export function Relacion({ titulo, nota, todos, filas, vacio, limite }: {
   const [verTodos, setVerTodos] = useState(false);
   const fila = filas.find((f) => f.nombre === elegido);
   const max = Math.max(1, ...filas.map((f) => Math.max(f.cobrado, f.gasolina)));
+  // Con un solo mes no hay "mes por mes": quedan solo las barras, a todo lo ancho.
+  const variosMeses = (filas[0]?.meses.length ?? 0) > 1;
   const visibles = verTodos || !limite ? filas : filas.slice(0, limite);
 
   return (
@@ -195,13 +197,14 @@ export function Relacion({ titulo, nota, todos, filas, vacio, limite }: {
               <Punto color={GASOLINA} texto="Lo que se fue en gasolina" />
             </Group>
             {visibles.map((f) => {
-              const activa = f.nombre === elegido;
+              const activa = variosMeses && f.nombre === elegido;
               return (
                 <UnstyledButton
                   key={f.nombre}
-                  aria-pressed={activa}
-                  onClick={() => setElegido(activa ? null : f.nombre)}
-                  style={{ padding: "8px 10px", borderRadius: 8, background: activa ? "var(--mantine-color-blue-light)" : undefined }}
+                  component={variosMeses ? "button" : "div"}
+                  aria-pressed={variosMeses ? activa : undefined}
+                  onClick={variosMeses ? () => setElegido(activa ? null : f.nombre) : undefined}
+                  style={{ cursor: variosMeses ? undefined : "default", padding: "8px 10px", borderRadius: 8, background: activa ? "var(--mantine-color-blue-light)" : undefined }}
                 >
                   <Group justify="space-between" gap="xs" wrap="nowrap">
                     <Text size="sm" fw={600} truncate>
@@ -232,12 +235,14 @@ export function Relacion({ titulo, nota, todos, filas, vacio, limite }: {
               </UnstyledButton>
             )}
           </Stack>
-          <div style={{ minWidth: 0 }}>
-            <PorMes titulo={fila?.nombre ?? todos} meses={fila?.meses ?? sumarMeses(filas)} />
-            <Text size="xs" c="dimmed" mt="sm">
-              {fila ? "Tócalo otra vez para volver a ver todos." : "Toca uno de la lista para ver solo ese."}
-            </Text>
-          </div>
+          {variosMeses && (
+            <div style={{ minWidth: 0 }}>
+              <PorMes titulo={fila?.nombre ?? todos} meses={fila?.meses ?? sumarMeses(filas)} />
+              <Text size="xs" c="dimmed" mt="sm">
+                {fila ? "Tócalo otra vez para volver a ver todos." : "Toca uno de la lista para ver solo ese."}
+              </Text>
+            </div>
+          )}
         </div>
       )}
     </Card>
