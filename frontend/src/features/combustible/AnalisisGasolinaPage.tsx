@@ -45,7 +45,7 @@ function DetalleMes({ m }: { m: MesGasolina }) {
         {m.en_curso ? " (en curso)" : ""}
       </Text>
       <Text size="xs">{pesos(m.gasto)} en gasolina</Text>
-      <Text size="xs">{pesos(m.facturado)} facturado</Text>
+      <Text size="xs">{pesos(m.facturado)} facturado ({m.facturas} {m.facturas === 1 ? "factura" : "facturas"})</Text>
       <Text size="xs">Gasolina: {pct(m.pct_facturado)} de lo facturado</Text>
       <Text size="xs">{dinero(m.precio_litro)} por litro</Text>
     </Stack>
@@ -228,7 +228,7 @@ export function AnalisisGasolinaPage() {
             />
             <Tile titulo="Litros" valor={`${num(r.litros)} L`} nota={`${rend(r.km_litro)} km por litro`} />
             <Tile titulo="Costo por km" valor={dinero(r.costo_km)} nota="solo gasolina" />
-            <Tile titulo="Gasolina / facturado" valor={pct(r.pct_facturado)} nota="de lo facturado sin IVA" />
+            <Tile titulo="Gasolina / facturado" valor={pct(r.pct_facturado)} nota={`de ${sinCentavos(r.facturado)} facturado sin IVA`} />
           </div>
           {r.servicios_medibles < r.servicios && (
             <Text size="xs" c="dimmed">
@@ -251,11 +251,34 @@ export function AnalisisGasolinaPage() {
           </SimpleGrid>
 
           <Text size="xs" c="dimmed">
-            Las tablas solo cuentan servicios con km, en los meses en que su camioneta tiene cargas capturadas.
+            {unidadId
+              ? "Con una camioneta elegida, lo facturado solo cuenta servicios registrados en la app: las facturas del Facturador Electrónico no dicen qué camioneta se usó."
+              : "Lo facturado es sin IVA, por fecha de la factura, e incluye las importadas del Facturador Electrónico."}
           </Text>
+
+          <Tabla titulo="Por mes" nota="Gasolina contra lo facturado." columnas={["Mes", "Facturas", "Facturado", "Gasolina", "Gasolina / facturado", "$/litro"]}>
+            {[...data.meses].reverse().map((m) => (
+              <Table.Tr key={m.mes}>
+                <Table.Td>
+                  {mesLargo(m.mes)}
+                  {m.en_curso ? " (en curso)" : ""}
+                </Table.Td>
+                <Celdas
+                  valores={[
+                    m.facturas ? num(m.facturas) : "—",
+                    m.facturado ? pesos(m.facturado) : "—",
+                    m.gasto ? pesos(m.gasto) : "—",
+                    pct(m.pct_facturado),
+                    dinero(m.precio_litro),
+                  ]}
+                />
+              </Table.Tr>
+            ))}
+          </Tabla>
+
           <Tabla
             titulo="Por camioneta"
-            nota="Toca una camioneta para ver sus servicios y cargas. Tanque lleno: km/L entre dos cargas a tanque lleno con odómetro, el dato más confiable."
+            nota="Km/L y $/km usan servicios con km, en meses con cargas. Toca una camioneta para ver sus servicios. Tanque lleno: km/L entre dos cargas a tanque lleno con odómetro, el dato más confiable."
             columnas={["Camioneta", "Km", "Litros", "Gasto", "Km/L", "Km/L tanque lleno", "$/km"]}
           >
             {data.unidades.map((u) => (
@@ -286,10 +309,10 @@ export function AnalisisGasolinaPage() {
 
           <Tabla
             titulo="Por cliente"
-            nota="Gasolina estimada según los km de sus servicios. Un % alto significa que ese cliente deja menos."
-            columnas={["Cliente", "Servicios", "Km", "Gasolina estimada", "Facturado", "Gasolina / facturado"]}
+            nota={`Gasolina estimada según los km de sus servicios. Un % alto significa que ese cliente deja menos.${unidadId ? "" : " Facturado: todas sus facturas en los meses con gasolina."}`}
+            columnas={["Cliente", "Viajes con gasolina", "Km", "Gasolina estimada", "Facturado", "Gasolina / facturado"]}
           >
-            {data.clientes.filter((c) => c.servicios_medibles).map((c) => (
+            {data.clientes.filter((c) => c.gasto_estimado).map((c) => (
               <Table.Tr key={c.cliente}>
                 <Table.Td>{c.cliente}</Table.Td>
                 <Celdas
@@ -297,7 +320,7 @@ export function AnalisisGasolinaPage() {
                     num(c.servicios_medibles),
                     num(c.km_medibles),
                     pesos(c.gasto_estimado),
-                    c.facturado_medible ? pesos(c.facturado_medible) : "—",
+                    c.facturado ? pesos(c.facturado) : "—",
                     pct(c.pct_facturado),
                   ]}
                 />
@@ -307,7 +330,7 @@ export function AnalisisGasolinaPage() {
 
           <Tabla
             titulo="Por destino"
-            nota="Promedio por servicio, para revisar tarifas. La gasolina es estimada."
+            nota="Promedio por servicio, para revisar tarifas. La gasolina es estimada; lo cobrado solo sale en servicios de la app, porque el Facturador no guarda el destino."
             columnas={["Destinos", "Servicios", "Km", "Gasolina", "Cobrado", "Gasolina / cobrado"]}
           >
             {destinos.map((d) => (

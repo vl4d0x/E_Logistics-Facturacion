@@ -62,6 +62,7 @@ export interface MesGasolina {
   en_curso: boolean;
   gasto: number;
   facturado: number;
+  facturas: number;
   pct_facturado: number | null;
   precio_litro: number | null;
 }

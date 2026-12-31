@@ -640,3 +640,9 @@ migraciones (subir, bajar y volver a subir `0016`/`0017`, con una factura existe
   `unidad.variantes` (`RAM AMARILLA`, `RAM BLANCA`) son las opciones que salen al registrar y
   `servicio.unidad_variante` guarda cuál se usó (migración `0025`). Es solo para estadísticas y se
   puede cambiar aunque el servicio esté facturado; **la Carta Porte siempre lleva la placa de la unidad**.
+
+## Facturado en el análisis de gasolina (31 dic 2026)
+
+- Lo facturado por mes y por cliente usa todas las facturas vigentes por fecha de emisión, incluidas
+  las del Facturador Electrónico (`estadisticas.facturas_que_cuentan`, igual que la pestaña
+  Facturación). Por camioneta y por destino solo cuentan las ligadas a un servicio.

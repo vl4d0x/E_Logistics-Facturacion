@@ -8,6 +8,10 @@ real). El mes es el del servicio. Solo lectura.
 
 Las cargas sin servicio (historial de Excel) cuentan como un viaje propio, con los km del Excel. Las
 unidades y los clientes se identifican por NOMBRE porque muchos de ese historial no están en catálogo.
+
+Lo FACTURADO por mes y por cliente sale de todas las facturas vigentes por fecha de emisión, incluidas
+las importadas del Facturador Electrónico (misma regla que Estadísticas → Facturación). Esas no dicen
+qué unidad se usó ni a dónde se fue: por unidad y por destino solo cuentan las ligadas a un servicio.
 """
 import re
 import uuid
@@ -20,7 +24,7 @@ from sqlmodel import Session, select
 from app.core.tiempo import a_hora_mx, hoy_mx
 from app.modules.catalogos.models import Cliente, Lugar, Operador, Unidad
 from app.modules.combustible.service import _carga_out, _por_id, filtro_servicios, km_servicio, nombre_unidad
-from app.modules.dashboard.estadisticas import _mes, _sumar_meses
+from app.modules.dashboard.estadisticas import _mes, _sumar_meses, facturas_que_cuentan
 from app.modules.facturacion.models import EstadoFactura, Factura
 from app.modules.operacion.models import CargaCombustible
 from app.modules.servicios.models import Servicio, Viaje, ViajeMercancia
@@ -32,6 +36,19 @@ _DESTINO_GENERICO = re.compile(r"entrega|entreca|reco|destino|servicio|toluca|mu
 
 def _div(a, b, dec: int = 2) -> float | None:
     return round(float(a) / float(b), dec) if b else None
+
+
+def _nombre_cliente(texto: str | None, clientes: list[Cliente]) -> str:
+    """Nombre del Excel → el del catálogo, si coincide o si solo un cliente lleva esa palabra."""
+    if not texto:
+        return "Sin cliente"
+    t = texto.strip().upper()
+    for c in clientes:
+        if t in (c.nombre_comercial.strip().upper(), c.razon_social.strip().upper()):
+            return c.nombre_comercial
+    palabra = re.compile(rf"\b{re.escape(t)}\b")
+    parecidos = {c.nombre_comercial for c in clientes if palabra.search(f"{c.nombre_comercial} {c.razon_social}".upper())}
+    return parecidos.pop() if len(parecidos) == 1 else texto
 
 
 def _tramos_tanque_lleno(cargas: list[CargaCombustible]) -> list[dict]:
@@ -49,7 +66,7 @@ def _tramos_tanque_lleno(cargas: list[CargaCombustible]) -> list[dict]:
 
 
 def _resumen(filas: list[dict]) -> dict[str, Any]:
-    """Suma servicios. `gasto`/`litros` son los estimados (repartidos por km), solo de lo medible."""
+    """Suma servicios. `gasto_estimado` es lo que les toca de gasolina; km/L y $/km usan solo lo medible."""
     med = [f for f in filas if f["costo"] is not None]
     fact = [f for f in med if f["facturado"]]
     km = sum(f["km"] for f in med)
@@ -60,7 +77,7 @@ def _resumen(filas: list[dict]) -> dict[str, Any]:
         "km": round(sum(f["km"] for f in filas), 1),
         "km_medibles": round(km, 1),
         "facturado_medible": round(sum(f["facturado"] for f in fact), 2),
-        "gasto_estimado": round(costo, 2),
+        "gasto_estimado": round(sum(f["gasto"] for f in filas), 2),
         "litros_estimados": round(litros, 2),
         "facturado": round(sum(f["facturado"] or 0 for f in filas), 2),
         "km_litro": _div(km, litros),
@@ -98,6 +115,21 @@ def analisis(
         ).all()
     }
 
+    # Todas las facturas vigentes, también las que no tienen servicio.
+    facturas = [
+        {
+            "mes": _mes(a_hora_mx(emision).date()),
+            "cliente": clientes[cid].nombre_comercial if cid in clientes else (receptor or "Sin cliente"),
+            "subtotal": float(sub),
+        }
+        for emision, cid, receptor, sub in session.exec(
+            select(Factura.fecha_emision, Factura.cliente_id, Factura.receptor_nombre, Factura.subtotal).where(
+                *facturas_que_cuentan()
+            )
+        ).all()
+    ]
+    lista_clientes = list(clientes.values())
+
     # 1) Una fila por servicio y el total de cada unidad en cada mes.
     filas: list[dict] = []
     totales: dict[tuple, dict] = defaultdict(lambda: {"km": 0.0, "litros": Decimal(0), "importe": Decimal(0)})
@@ -133,7 +165,7 @@ def analisis(
         filas.append(
             {
                 "id": None, "numero": None, "fecha": fecha, "mes": _mes(fecha), "unidad": nombre,
-                "cliente": c.cliente_texto or "Sin cliente", "operador": c.operador_texto,
+                "cliente": _nombre_cliente(c.cliente_texto, lista_clientes), "operador": c.operador_texto,
                 "destinos": c.destino_texto or "—", "km": km, "peso": 0, "facturado": None, "cargas": [c],
             }
         )
@@ -145,6 +177,10 @@ def analisis(
         medible = t["km"] > 0 and t["litros"] > 0 and f["km"] > 0
         f["costo"] = float(t["importe"]) * f["km"] / t["km"] if medible else None
         f["litros_est"] = float(t["litros"]) * f["km"] / t["km"] if medible else None
+        # Si no se puede repartir, la gasolina se queda donde se cargó: así la suma da el gasto real.
+        sin_repartir = f["id"] is None or not (t["km"] > 0 and t["litros"] > 0)
+        propio = float(sum((c.importe for c in f["cargas"]), Decimal(0)))
+        f["gasto"] = f["costo"] if medible else (propio if sin_repartir else 0.0)
 
     # 3) Filtros. Las opciones salen de todos los datos, no de lo ya filtrado.
     hoy = hoy_mx()
@@ -153,7 +189,7 @@ def analisis(
     opciones = {
         "meses": todos_meses[::-1],
         "unidades": sorted({f["unidad"] for f in filas}),
-        "clientes": sorted({f["cliente"] for f in filas}),
+        "clientes": sorted({f["cliente"] for f in filas} | {x["cliente"] for x in facturas if x["mes"] >= todos_meses[0]}),
     }
     if "-" in periodo:
         desde = hasta = periodo
@@ -168,6 +204,8 @@ def analisis(
         and (unidad is None or f["unidad"] == unidad)
         and (cliente is None or f["cliente"] == cliente)
     ]
+
+    facturas = [x for x in facturas if desde <= x["mes"] <= hasta and (cliente is None or x["cliente"] == cliente)]
 
     def cargado(fs: list[dict]) -> dict[str, float]:
         """Lo realmente cargado en esos servicios (tickets), sin repartir."""
@@ -188,24 +226,36 @@ def analisis(
     resumen["gasto_es_estimado"] = cliente is not None
     resumen["servicios_sin_km"] = sum(1 for f in filas if not f["km"])
 
-    # 5) Por mes
+    # 5) Por mes. Con filtro de unidad solo se puede usar lo facturado de servicios con esa unidad.
+    fact_mes: dict[str, list[float]] = defaultdict(list)
+    for x in facturas:
+        fact_mes[x["mes"]].append(x["subtotal"])
     por_mes = agrupar(lambda f: f["mes"])
     meses, m = [], desde
     while m <= hasta:
         fs = por_mes.get(m, [])
         r, c = _resumen(fs), cargado(fs)
+        gasto = r["gasto_estimado"] if cliente else c["gasto"]
+        monto = r["facturado"] if unidad else round(sum(fact_mes[m]), 2)
         meses.append(
             {
                 "mes": m,
                 "en_curso": m == actual,
-                "gasto": r["gasto_estimado"] if cliente else c["gasto"],
-                "facturado": r["facturado"],
-                "pct_facturado": r["pct_facturado"],
+                "gasto": gasto,
+                "facturado": monto,
+                "facturas": sum(1 for f in fs if f["facturado"]) if unidad else len(fact_mes[m]),
+                "pct_facturado": r["pct_facturado"] if unidad else (_div(gasto * 100, monto, 1) if gasto else None),
                 "precio_litro": _div(c["gasto"], c["litros"]),
             }
         )
         a, b = int(m[:4]), int(m[5:])
         m = f"{a + b // 12:04d}-{b % 12 + 1:02d}"
+
+    if not unidad:
+        # Solo meses con gasolina Y facturas: un mes sin capturar bajaría el porcentaje.
+        ambos = [x for x in meses if x["gasto"] and x["facturado"]]
+        resumen["facturado"] = round(sum(x["facturado"] for x in meses), 2)
+        resumen["pct_facturado"] = _div(sum(x["gasto"] for x in ambos) * 100, sum(x["facturado"] for x in ambos), 1)
 
     # 6) Por unidad, con su detalle y su rendimiento a tanque lleno
     cargas_unidad = defaultdict(list)
@@ -239,6 +289,19 @@ def analisis(
     por_cliente = [
         {"cliente": fs[0]["cliente"], **_resumen(fs)} for fs in agrupar(lambda f: f["cliente"]).values()
     ]
+    if not unidad:
+        # Todo lo facturado al cliente en los meses con gasolina capturada, no solo lo ligado a un servicio.
+        con_gasolina = {x["mes"] for x in meses if x["gasto"]}
+        fact_cliente: dict[str, float] = defaultdict(float)
+        for x in facturas:
+            if x["mes"] in con_gasolina:
+                fact_cliente[x["cliente"]] += x["subtotal"]
+        for c in por_cliente:
+            c["facturado"] = round(fact_cliente[c["cliente"]], 2)
+            c["pct_facturado"] = _div(c["gasto_estimado"] * 100, c["facturado"], 1)
+    else:
+        for c in por_cliente:
+            c["facturado"] = c["facturado_medible"]
     por_cliente.sort(key=lambda c: -c["gasto_estimado"])
     por_destino = []
     for destinos, fs in agrupar(lambda f: f["destinos"]).items():

@@ -24,16 +24,21 @@ def _sumar_meses(d: date, n: int) -> date:
     return date(total // 12, total % 12 + 1, 1)
 
 
-def facturas_por_mes(session: Session, meses: int | None) -> dict[str, Any]:
-    """`meses`: los últimos N meses contando el actual; None = desde la primera factura."""
-    hoy = hoy_mx()
-    actual = date(hoy.year, hoy.month, 1)
-    stmt = select(Factura.fecha_emision, Factura.subtotal).where(
+def facturas_que_cuentan() -> tuple:
+    """Condiciones de lo que cuenta como facturado: vigentes con monto, de la app y del Facturador."""
+    return (
         Factura.estado.in_((EstadoFactura.timbrada, EstadoFactura.cancelacion_pendiente)),
         ~((Factura.estado == EstadoFactura.cancelacion_pendiente) & Factura.refacturada_a_id.is_not(None)),
         Factura.fecha_emision.is_not(None),
         Factura.subtotal > 0,
     )
+
+
+def facturas_por_mes(session: Session, meses: int | None) -> dict[str, Any]:
+    """`meses`: los últimos N meses contando el actual; None = desde la primera factura."""
+    hoy = hoy_mx()
+    actual = date(hoy.year, hoy.month, 1)
+    stmt = select(Factura.fecha_emision, Factura.subtotal).where(*facturas_que_cuentan())
     inicio = _sumar_meses(actual, -(meses - 1)) if meses else None
     if inicio:
         stmt = stmt.where(Factura.fecha_emision >= datetime.combine(inicio, time(), tzinfo=MX).astimezone(UTC))
