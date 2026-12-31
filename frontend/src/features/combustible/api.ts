@@ -94,7 +94,25 @@ export interface PuntoPeso {
   km_litro: number;
 }
 
+export interface MesRelacion {
+  mes: string;
+  en_curso: boolean;
+  cobrado: number;
+  gasolina: number;
+  servicios: number;
+}
+
+/** Lo cobrado contra la gasolina de un cliente o una camioneta. */
+export interface RelacionFila {
+  nombre: string;
+  cobrado: number;
+  gasolina: number;
+  servicios: number;
+  meses: MesRelacion[];
+}
+
 export interface Analisis {
+  comparar: { clientes: RelacionFila[]; unidades: RelacionFila[] };
   opciones: { meses: string[]; unidades: string[]; clientes: string[] };
   resumen: Resumen & {
     gasto: number;

@@ -320,6 +320,48 @@ def analisis(
             )
     por_destino.sort(key=lambda d: (-d["servicios"], -d["costo_promedio"]))
 
+    # 7b) Cobrado contra gasolina, con su mes por mes. Por cliente: todas sus facturas. Por unidad (o con
+    # filtro de unidad): solo servicios facturados con gasolina medible, para comparar lo mismo con lo mismo.
+    claves_mes = [(x["mes"], x["en_curso"]) for x in meses]
+    meses_gasolina = {x["mes"] for x in meses if x["gasto"]}
+
+    def relacion(nombre: str, aportes: list[tuple[str, float, float, int]]) -> dict:
+        """`aportes`: (mes, cobrado, gasolina, servicios). Los totales solo usan meses con gasolina."""
+        suma: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
+        for mes_, *valores in aportes:
+            for i, v in enumerate(valores):
+                suma[mes_][i] += v
+        total = [sum(suma[k][i] for k in meses_gasolina) for i in range(3)]
+        return {
+            "nombre": nombre,
+            "cobrado": round(total[0], 2), "gasolina": round(total[1], 2), "servicios": total[2],
+            "meses": [
+                {"mes": k, "en_curso": e, "cobrado": round(suma[k][0], 2), "gasolina": round(suma[k][1], 2), "servicios": suma[k][2]}
+                for k, e in claves_mes
+            ],
+        }
+
+    def de_servicios(campo: str) -> list[dict]:
+        grupos = defaultdict(list)
+        for f in filas:
+            if f["facturado"] and f["costo"] is not None:
+                grupos[f[campo]].append((f["mes"], f["facturado"], f["costo"], 1))
+        return [relacion(k, v) for k, v in grupos.items()]
+
+    if unidad:
+        rel_clientes = de_servicios("cliente")
+    else:
+        aportes = defaultdict(list)
+        for f in filas:
+            aportes[f["cliente"]].append((f["mes"], 0.0, f["gasto"], 0))
+        for x in facturas:
+            aportes[x["cliente"]].append((x["mes"], x["subtotal"], 0.0, 1))
+        rel_clientes = [relacion(k, v) for k, v in aportes.items()]
+    comparar = {
+        "clientes": sorted((r for r in rel_clientes if r["cobrado"] or r["gasolina"]), key=lambda r: (-r["cobrado"], -r["gasolina"])),
+        "unidades": sorted(de_servicios("unidad"), key=lambda r: -r["cobrado"]),
+    }
+
     # 8) Carga contra rendimiento: un punto por unidad y mes
     peso = []
     for (nombre, mes), fs in agrupar(lambda f: (f["unidad"], f["mes"])).items():
@@ -337,5 +379,5 @@ def analisis(
 
     return {
         "opciones": opciones, "resumen": resumen, "meses": meses, "unidades": por_unidad,
-        "clientes": por_cliente, "destinos": por_destino, "peso": peso,
+        "clientes": por_cliente, "destinos": por_destino, "peso": peso, "comparar": comparar,
     }

@@ -646,3 +646,5 @@ migraciones (subir, bajar y volver a subir `0016`/`0017`, con una factura existe
 - Lo facturado por mes y por cliente usa todas las facturas vigentes por fecha de emisión, incluidas
   las del Facturador Electrónico (`estadisticas.facturas_que_cuentan`, igual que la pestaña
   Facturación). Por camioneta y por destino solo cuentan las ligadas a un servicio.
+- "Lo cobrado contra la gasolina" (`combustible/Relacion.tsx`, `comparar` en `analisis.py`): barras por
+  cliente y por camioneta, y al tocar uno, sus líneas por mes con los servicios facturados aparte.

@@ -1,7 +1,7 @@
 // Análisis de gasolina. El rendimiento se calcula por unidad y mes, no por viaje: lo que se carga en
 // un viaje no es lo que ese viaje consume (`backend/app/modules/combustible/analisis.py`).
-import { Alert, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Table, Text, UnstyledButton } from "@mantine/core";
-import { IconChevronRight, IconInfoCircle } from "@tabler/icons-react";
+import { Alert, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, UnstyledButton } from "@mantine/core";
+import { IconChevronRight, IconInfoCircle, IconSearch } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "../../components/Card";
@@ -11,6 +11,7 @@ import { mesLargo } from "../estadisticas/api";
 import { BarrasMes } from "../estadisticas/BarrasMes";
 import { useAnalisisGasolina, type MesGasolina, type UnidadGasolina } from "./api";
 import { PuntosPeso } from "./PuntosPeso";
+import { Relacion } from "./Relacion";
 
 const AZUL = "#2f6fdd";
 const NEUTRO = "#9aa0a8";
@@ -20,6 +21,8 @@ const dinero = (v: number | null) => (v == null ? "—" : pesos(v));
 const sinCentavos = (v: number) => pesos(v).replace(/\.\d\d$/, "");
 const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}%`);
 const rend = (v: number | null) => (v == null ? "—" : v.toFixed(1));
+
+const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function Tile({ titulo, valor, nota }: { titulo: string; valor: string; nota: string }) {
   return (
@@ -91,13 +94,32 @@ function GraficaMes({
   );
 }
 
-function Tabla({ titulo, nota, columnas, children }: { titulo: string; nota: string; columnas: string[]; children: ReactNode }) {
+const TOP = 3;
+
+function Tabla({
+  titulo,
+  nota,
+  columnas,
+  children,
+  limite,
+  buscador,
+}: {
+  titulo: string;
+  nota: string;
+  columnas: string[];
+  children: ReactNode[];
+  /** Renglones visibles antes de "Ver más"; sin límite se ven todos. */
+  limite?: number;
+  buscador?: ReactNode;
+}) {
+  const [verTodos, setVerTodos] = useState(false);
   return (
     <Card>
       <Text fw={600}>{titulo}</Text>
       <Text size="xs" c="dimmed" mb="sm">
         {nota}
       </Text>
+      {buscador}
       <Table.ScrollContainer minWidth={640}>
         <Table highlightOnHover style={{ fontVariantNumeric: "tabular-nums" }}>
           <Table.Thead>
@@ -109,9 +131,16 @@ function Tabla({ titulo, nota, columnas, children }: { titulo: string; nota: str
               ))}
             </Table.Tr>
           </Table.Thead>
-          <Table.Tbody>{children}</Table.Tbody>
+          <Table.Tbody>{limite && !verTodos ? children.slice(0, limite) : children}</Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {!!limite && children.length > limite && (
+        <UnstyledButton onClick={() => setVerTodos(!verTodos)} mt="xs">
+          <Text size="sm" c="blue">
+            {verTodos ? "Ver menos" : `Ver más (${children.length - limite})`}
+          </Text>
+        </UnstyledButton>
+      )}
     </Card>
   );
 }
@@ -164,11 +193,12 @@ export function AnalisisGasolinaPage() {
   const [unidadId, setUnidadId] = useState<string | null>(null);
   const [clienteId, setClienteId] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
-  const [verTodos, setVerTodos] = useState(false);
+  const [buscarDestino, setBuscarDestino] = useState("");
   const { data, isError } = useAnalisisGasolina(periodo, unidadId, clienteId);
   const r = data?.resumen;
   const unidad = data?.unidades.find((u) => u.unidad === abierta);
-  const destinos = data ? (verTodos ? data.destinos : data.destinos.slice(0, 10)) : [];
+  const busca = sinAcentos(buscarDestino.trim());
+  const destinos = (data?.destinos ?? []).filter((d) => sinAcentos(d.destinos).includes(busca));
 
   return (
     <Stack gap="md">
@@ -237,6 +267,26 @@ export function AnalisisGasolinaPage() {
             </Text>
           )}
 
+          <Relacion
+            titulo="Por cliente: lo cobrado contra la gasolina"
+            nota={
+              unidadId
+                ? "Solo servicios facturados en la app con esta camioneta. Sin IVA; la gasolina es estimada según los km."
+                : "Todas sus facturas (también las del Facturador), sin IVA. La gasolina es estimada según los km."
+            }
+            todos="Todos los clientes"
+            filas={data.comparar.clientes}
+            vacio="No hay facturas ni gasolina en este periodo."
+            limite={TOP}
+          />
+          <Relacion
+            titulo="Por camioneta: el flete contra la gasolina"
+            nota="Solo servicios registrados y facturados en la app, con gasolina y km de ese mes: las facturas del Facturador no dicen qué camioneta se usó."
+            todos="Todas las camionetas"
+            filas={data.comparar.unidades}
+            vacio="En este periodo no hay servicios facturados en la app con gasolina capturada."
+          />
+
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <GraficaMes titulo="Gasolina por mes" items={data.meses} valor={(m) => m.gasto} formato={sinCentavos} color={AZUL} />
             <GraficaMes titulo="Facturado por mes" items={data.meses} valor={(m) => m.facturado} formato={sinCentavos} />
@@ -256,7 +306,7 @@ export function AnalisisGasolinaPage() {
               : "Lo facturado es sin IVA, por fecha de la factura, e incluye las importadas del Facturador Electrónico."}
           </Text>
 
-          <Tabla titulo="Por mes" nota="Gasolina contra lo facturado." columnas={["Mes", "Facturas", "Facturado", "Gasolina", "Gasolina / facturado", "$/litro"]}>
+          <Tabla titulo="Por mes" nota="Gasolina contra lo facturado, del más reciente al más antiguo." limite={TOP} columnas={["Mes", "Facturas", "Facturado", "Gasolina", "Gasolina / facturado", "$/litro"]}>
             {[...data.meses].reverse().map((m) => (
               <Table.Tr key={m.mes}>
                 <Table.Td>
@@ -310,6 +360,7 @@ export function AnalisisGasolinaPage() {
           <Tabla
             titulo="Por cliente"
             nota={`Gasolina estimada según los km de sus servicios. Un % alto significa que ese cliente deja menos.${unidadId ? "" : " Facturado: todas sus facturas en los meses con gasolina."}`}
+            limite={TOP}
             columnas={["Cliente", "Viajes con gasolina", "Km", "Gasolina estimada", "Facturado", "Gasolina / facturado"]}
           >
             {data.clientes.filter((c) => c.gasto_estimado).map((c) => (
@@ -331,6 +382,18 @@ export function AnalisisGasolinaPage() {
           <Tabla
             titulo="Por destino"
             nota="Promedio por servicio, para revisar tarifas. La gasolina es estimada; lo cobrado solo sale en servicios de la app, porque el Facturador no guarda el destino."
+            limite={busca ? undefined : TOP}
+            buscador={
+              <TextInput
+                aria-label="Buscar destino"
+                placeholder="Buscar destino"
+                leftSection={<IconSearch size={16} />}
+                maw={320}
+                mb="sm"
+                value={buscarDestino}
+                onChange={(e) => setBuscarDestino(e.currentTarget.value)}
+              />
+            }
             columnas={["Destinos", "Servicios", "Km", "Gasolina", "Cobrado", "Gasolina / cobrado"]}
           >
             {destinos.map((d) => (
@@ -348,12 +411,10 @@ export function AnalisisGasolinaPage() {
               </Table.Tr>
             ))}
           </Tabla>
-          {data.destinos.length > 10 && (
-            <UnstyledButton onClick={() => setVerTodos(!verTodos)}>
-              <Text size="sm" c="blue">
-                {verTodos ? "Ver menos destinos" : `Ver los ${data.destinos.length} destinos`}
-              </Text>
-            </UnstyledButton>
+          {!!busca && !destinos.length && (
+            <Text size="sm" c="dimmed">
+              Ningún destino coincide con “{buscarDestino.trim()}” en este periodo.
+            </Text>
           )}
 
           <Card>

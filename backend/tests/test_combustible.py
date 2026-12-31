@@ -96,6 +96,10 @@ def test_analisis_reparte_por_km_y_excluye_meses_sin_cargas(client, session, adm
     r = d["resumen"]
     assert (r["gasto"], r["litros"], r["km_litro"], r["costo_km"]) == (1000, 40, 10, 2.5)
     assert r["pct_facturado"] == 33.3  # toda la gasolina del mes (1000) entre todo lo facturado (3000)
+    # Flete contra gasolina: solo el servicio facturado, con la gasolina que le toca.
+    [u] = d["comparar"]["unidades"]
+    assert (u["cobrado"], u["gasolina"], u["servicios"]) == (3000, 750, 1)
+    assert [(m["mes"], m["cobrado"]) for m in u["meses"] if m["cobrado"]] == [("2026-11", 3000)]
     por_unidad = client.get(
         f"{API}/combustible/analisis", params={"periodo": "0", "unidad": d["unidades"][0]["unidad"]}, headers=headers
     ).json()["resumen"]
@@ -205,6 +209,12 @@ def test_facturado_incluye_lo_importado_del_facturador(client, session, admin_us
     est = client.get(f"{API}/dashboard/estadisticas/facturas-por-mes?meses=0", headers=headers).json()["items"]
     assert {i["mes"]: float(i["facturado"]) for i in est if i["facturas"]} == {"2026-03": 10000, "2026-04": 5000}
 
+    rel = {x["nombre"]: x for x in d["comparar"]["clientes"]}
+    # El total deja fuera abril (sin gasolina), pero su mes sí se ve en la línea.
+    assert (rel[nombre]["cobrado"], rel[nombre]["gasolina"], rel[nombre]["servicios"]) == (4000, 1000, 1)
+    assert next(m for m in rel[nombre]["meses"] if m["mes"] == "2026-04")["cobrado"] == 5000
+    assert (rel["OTRO"]["cobrado"], rel["OTRO"]["gasolina"]) == (6000, 0)
+    assert d["comparar"]["unidades"] == []
     r = client.get(url, params={"periodo": "0", "cliente": nombre}, headers=headers).json()
     assert r["resumen"]["facturado"] == 9000 and r["resumen"]["gasto"] == 1000
     # Por unidad no se puede saber: solo cuenta lo ligado a un servicio.
