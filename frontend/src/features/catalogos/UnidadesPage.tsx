@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   Stack,
   Table,
+  TagsInput,
   Text,
   TextInput,
 } from "@mantine/core";
@@ -38,6 +39,7 @@ const VALORES_INICIALES: UnidadPayload = {
   num_barras: null,
   capacidad_tanque_l: null,
   tipo_combustible: "",
+  variantes: [],
 };
 
 function UnidadForm({
@@ -69,6 +71,7 @@ function UnidadForm({
           num_barras: unidad.num_barras,
           capacidad_tanque_l: unidad.capacidad_tanque_l,
           tipo_combustible: unidad.tipo_combustible ?? "",
+          variantes: unidad.variantes ?? [],
         }
       : VALORES_INICIALES,
     validate: {
@@ -111,6 +114,12 @@ function UnidadForm({
           clampBehavior="strict"
           min={1980}
           max={2100}
+        />
+
+        <TagsInput
+          label="Varias camionetas con estos mismos datos (opcional)"
+          description="Escribe un nombre y Enter, ej. RAM AMARILLA. Al registrar se elige cuál se usó; solo sirve para estadísticas, no cambia la factura."
+          {...form.getInputProps("variantes")}
         />
 
         <Text size="sm" fw={600} mt="sm">
@@ -256,7 +265,14 @@ export function UnidadesPage() {
         <Table.Tbody>
           {data?.items.map((unidad) => (
             <Table.Tr key={unidad.id}>
-              <Table.Td>{unidad.apodo}</Table.Td>
+              <Table.Td>
+                {unidad.apodo}
+                {!!unidad.variantes?.length && (
+                  <Text size="xs" c="dimmed">
+                    {unidad.variantes.join(" · ")}
+                  </Text>
+                )}
+              </Table.Td>
               <Table.Td>{unidad.placa}</Table.Td>
               <Table.Td>{unidad.anio_modelo ?? "—"}</Table.Td>
               <Table.Td style={{ textTransform: "capitalize" }}>

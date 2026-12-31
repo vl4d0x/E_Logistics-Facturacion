@@ -157,6 +157,7 @@ class AcuseFacturarOut(BaseModel):
 class FacturacionDetalleOut(BaseModel):
     cliente_id: uuid.UUID | None = None
     unidad_id: uuid.UUID | None = None
+    unidad_variante: str | None = None
     operador_id: uuid.UUID | None = None
     modo: str  # "normal" | "anticipado"
     modo_acuse: str = "escaneo"  # del cliente: escaneo | referencia | ninguno

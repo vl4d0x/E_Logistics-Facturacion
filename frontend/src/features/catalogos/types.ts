@@ -39,6 +39,8 @@ export interface Unidad {
   num_barras: number | null;
   capacidad_tanque_l: number | null;
   tipo_combustible: string | null;
+  /** Camionetas que comparten estos datos; se elige cuál al registrar (solo estadísticas). */
+  variantes: string[] | null;
   activo: boolean;
 }
 

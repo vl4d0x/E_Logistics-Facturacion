@@ -50,6 +50,8 @@ class Servicio(TimestampMixin, table=True):
     cliente_id: uuid.UUID = Field(foreign_key="cliente.id", nullable=False, index=True)
     unidad_id: uuid.UUID = Field(foreign_key="unidad.id", nullable=False, index=True)
     operador_id: uuid.UUID = Field(foreign_key="operador.id", nullable=False, index=True)
+    # Cuál de las `unidad.variantes` se usó (solo estadísticas, no va a la factura).
+    unidad_variante: str | None = Field(default=None)
     fecha: date = Field(nullable=False)
     estado: EstadoServicio = Field(default=EstadoServicio.programado, nullable=False)
     estado_facturacion: EstadoFacturacion = Field(

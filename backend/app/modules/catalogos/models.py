@@ -58,6 +58,9 @@ class Unidad(TimestampMixin, table=True):
     num_barras: int | None = Field(default=None)
     capacidad_tanque_l: float | None = Field(default=None)
     tipo_combustible: str | None = Field(default=None)
+    # Camionetas que comparten estos datos ("RAM AMARILLA", "RAM BLANCA"): se elige cuál se usó al
+    # registrar, solo para estadísticas. No va a la factura.
+    variantes: list[str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     activo: bool = Field(default=True)
 
 

@@ -65,7 +65,7 @@ def servicios_xlsx(
         ws.append(
             [
                 s.fecha, s.numero, cliente.nombre_comercial, _ruta(session, list(viajes)),
-                unidad.apodo if unidad else None, operador.nombre if operador else None, km or None,
+                s.unidad_variante or (unidad.apodo if unidad else None), operador.nombre if operador else None, km or None,
                 float(f.subtotal) if f else (float(s.subtotal) if s.subtotal else None),
                 float(f.iva_trasladado) if f else None, float(f.iva_retenido) if f else None,
                 float(f.total) if f else None,

@@ -50,6 +50,8 @@ export interface Elegido {
   score: number;
   confianza: Confianza;
   fuente: string;
+  /** Solo unidades con variantes: "RAM AMAR" del Excel → "RAM AMARILLA". */
+  variante?: string | null;
 }
 
 export interface LugarCorto {
@@ -102,6 +104,7 @@ export interface DestinoIn extends LugarElegidoIn {
 export interface CrearDesdeFilaIn {
   cliente_id: string;
   unidad_id: string;
+  unidad_variante?: string | null;
   operador_id: string;
   fecha: string;
   subtotal: number | null;

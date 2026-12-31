@@ -65,6 +65,7 @@ class DestinoIn(LugarElegidoIn):
 class CrearDesdeFilaIn(BaseModel):
     cliente_id: uuid.UUID
     unidad_id: uuid.UUID
+    unidad_variante: str | None = None
     operador_id: uuid.UUID
     fecha: date
     subtotal: Decimal | None = None

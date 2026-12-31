@@ -202,15 +202,37 @@ def _build_viaje_mercancias(
 # --- Servicio -----------------------------------------------------------
 
 
+def _validar_variante(unidad: Unidad, variante: str | None) -> None:
+    if variante is not None and variante not in (unidad.variantes or []):
+        raise AppError(
+            "validation_error", f"{unidad.apodo} no tiene la variante “{variante}”", 422,
+            details=[{"field": "unidad_variante", "issue": "invalida"}],
+        )
+
+
+def set_unidad_variante(session: Session, servicio_id: uuid.UUID, variante: str | None) -> Servicio:
+    """Qué camioneta fue (ej. RAM amarilla). Se puede cambiar aunque ya esté facturado: es solo para
+    estadísticas y no toca el CFDI."""
+    servicio = get_servicio(session, servicio_id)
+    _validar_variante(session.get(Unidad, servicio.unidad_id), variante)
+    servicio.unidad_variante = variante
+    servicio.updated_at = utcnow()
+    session.add(servicio)
+    session.commit()
+    session.refresh(servicio)
+    return servicio
+
+
 def create_servicio(session: Session, data: ServicioCreate, current_user: Usuario) -> Servicio:
     _get_or_404(session, Cliente, data.cliente_id, "Cliente")
-    _get_or_404(session, Unidad, data.unidad_id, "Unidad")
+    _validar_variante(_get_or_404(session, Unidad, data.unidad_id, "Unidad"), data.unidad_variante)
     _get_or_404(session, Operador, data.operador_id, "Operador")
 
     servicio = Servicio(
         numero=_next_numero(session),
         cliente_id=data.cliente_id,
         unidad_id=data.unidad_id,
+        unidad_variante=data.unidad_variante,
         operador_id=data.operador_id,
         fecha=data.fecha,
         subtotal=data.subtotal,
@@ -352,6 +374,8 @@ def build_servicio_detalle(session: Session, servicio: Servicio) -> ServicioDeta
             "apodo": unidad.apodo,
             "tipo_medidor": unidad.tipo_medidor.value,
             "num_barras": unidad.num_barras,
+            "variante": servicio.unidad_variante,
+            "variantes": unidad.variantes or [],
         },
         operador={"id": operador.id, "nombre": operador.nombre},
         subtotal=servicio.subtotal,
@@ -471,7 +495,7 @@ def list_servicios(
                 estado_facturacion=s.estado_facturacion,
                 timbrado_anticipado=s.timbrado_anticipado,
                 cliente=cliente.nombre_comercial,
-                unidad_apodo=unidad.apodo,
+                unidad_apodo=s.unidad_variante or unidad.apodo,
                 operador_nombre=operador.nombre,
                 ruta_resumen=_ruta_resumen(session, viajes),
                 viajes_total=len(viajes),
@@ -626,6 +650,11 @@ def update_servicio(session: Session, servicio_id: uuid.UUID, data: ServicioUpda
                 "Unidad" if field_name == "unidad_id" else "Operador",
             )
 
+    if payload.get("unidad_id") and payload["unidad_id"] != servicio.unidad_id:
+        payload.setdefault("unidad_variante", None)  # la variante anterior era de la otra unidad
+    if payload.get("unidad_variante"):
+        _validar_variante(session.get(Unidad, payload.get("unidad_id") or servicio.unidad_id), payload["unidad_variante"])
+
     fecha_anterior = servicio.fecha
     for k, v in payload.items():
         setattr(servicio, k, v)
@@ -733,6 +762,7 @@ def duplicar_servicio(
         numero=_next_numero(session),
         cliente_id=original.cliente_id,
         unidad_id=original.unidad_id,
+        unidad_variante=original.unidad_variante,
         operador_id=original.operador_id,
         fecha=data.fecha,
         created_by=current_user.id,

@@ -329,6 +329,7 @@ def construir_detalle_facturacion(session: Session, servicio_id: uuid.UUID) -> F
     return FacturacionDetalleOut(
         cliente_id=cliente.id,
         unidad_id=unidad.id,
+        unidad_variante=servicio.unidad_variante,
         operador_id=operador.id,
         modo="anticipado" if anticipado else "normal",
         timbrado_modo=modo_timbrado(servicio),

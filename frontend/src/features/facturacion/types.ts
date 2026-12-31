@@ -139,6 +139,7 @@ export interface DesgloseDestino {
 export interface FacturacionDetalle {
   cliente_id?: string | null;
   unidad_id?: string | null;
+  unidad_variante?: string | null;
   operador_id?: string | null;
   modo: "normal" | "anticipado";
   timbrado_modo: "precio" | "cero";

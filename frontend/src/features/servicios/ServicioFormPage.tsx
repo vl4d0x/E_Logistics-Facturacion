@@ -27,6 +27,7 @@ import { TotalConIva } from "../../components/TotalConIva";
 import { calcularImpuestos, pesos } from "../../lib/money";
 import { numberInputValue } from "../../lib/numberInput";
 import { clientesApi, operadoresApi, unidadesApi } from "../catalogos/api";
+import { opcionesUnidad, partirUnidad, valorUnidad } from "../catalogos/unidadOpciones";
 import { useLugares } from "../catalogos/api";
 import { useCrearServicio, useGuardarEdicionServicio, useServicio } from "./api";
 import type { ServicioDetalle, TimbradoModo, ViajeIn } from "./types";
@@ -78,7 +79,9 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
   const { data: original, isLoading: cargando, isError: errorCarga } = useServicio(id ?? null);
 
   const [clienteId, setClienteId] = useState<string | null>(null);
-  const [unidadId, setUnidadId] = useState<string | null>(null);
+  // "<id>" o "<id>|<variante>" (la RAM: amarilla o blanca).
+  const [unidadValor, setUnidadValor] = useState<string | null>(null);
+  const { unidad_id: unidadId, unidad_variante: unidadVariante } = partirUnidad(unidadValor);
   const [operadorId, setOperadorId] = useState<string | null>(null);
   const [fecha, setFecha] = useState<string>(hoyMexico());
   const [notas, setNotas] = useState("");
@@ -97,7 +100,7 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
   useEffect(() => {
     if (!original || precargado) return;
     setClienteId(original.cliente.id);
-    setUnidadId(original.unidad.id);
+    setUnidadValor(valorUnidad(original.unidad.id, original.unidad.variante));
     setOperadorId(original.operador.id);
     setFecha(original.fecha);
     setNotas(original.notas ?? "");
@@ -177,7 +180,7 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
   function limpiarParaElSiguiente() {
     // La fecha se queda: lo normal es registrar varios del mismo día seguidos.
     setClienteId(null);
-    setUnidadId(null);
+    setUnidadValor(null);
     setOperadorId(null);
     setNotas("");
     setSubtotal(null);
@@ -192,7 +195,7 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
     try {
       const servicio = await api.post<ServicioDetalle>("/api/v1/servicios", {
         cliente_id: clienteId,
-        unidad_id: unidadId,
+        unidad_id: unidadId, unidad_variante: unidadVariante,
         operador_id: operadorId,
         fecha,
         notas: notas || null,
@@ -234,7 +237,7 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
         {
           original,
           cabecera: {
-            unidad_id: unidadId,
+            unidad_id: unidadId, unidad_variante: unidadVariante,
             operador_id: operadorId,
             fecha,
             notas: notas || null,
@@ -251,7 +254,7 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
     crear.mutate(
       {
         cliente_id: clienteId,
-        unidad_id: unidadId,
+        unidad_id: unidadId, unidad_variante: unidadVariante,
         operador_id: operadorId,
         fecha,
         notas: notas || null,
@@ -334,9 +337,9 @@ export function ServicioFormPage({ pasado = false }: { pasado?: boolean } = {}) 
                 placeholder="Elige por apodo"
                 required
                 searchable
-                data={(unidadesPage?.items ?? []).map((u) => ({ value: u.id, label: u.apodo }))}
-                value={unidadId}
-                onChange={setUnidadId}
+                data={opcionesUnidad(unidadesPage?.items ?? [], unidadValor)}
+                value={unidadValor}
+                onChange={setUnidadValor}
               />
               <Text size="xs" c="dimmed" mt={4}>
                 Si participan varias camionetas, elige la que quedará en el registro y en la

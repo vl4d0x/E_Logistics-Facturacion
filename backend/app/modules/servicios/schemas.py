@@ -159,6 +159,7 @@ class ViajeOut(BaseModel):
 class ServicioCreate(BaseModel):
     cliente_id: uuid.UUID
     unidad_id: uuid.UUID
+    unidad_variante: str | None = None
     operador_id: uuid.UUID
     fecha: date
     subtotal: Decimal | None = None
@@ -183,8 +184,13 @@ class ServicioCreate(BaseModel):
         return self
 
 
+class UnidadVarianteIn(BaseModel):
+    variante: str | None = None
+
+
 class ServicioUpdate(BaseModel):
     unidad_id: uuid.UUID | None = None
+    unidad_variante: str | None = None
     operador_id: uuid.UUID | None = None
     fecha: date | None = None
     subtotal: Decimal | None = None
@@ -205,6 +211,8 @@ class UnidadResumen(BaseModel):
     apodo: str
     tipo_medidor: str
     num_barras: int | None
+    variante: str | None = None
+    variantes: list[str] = []
 
 
 class OperadorResumen(BaseModel):

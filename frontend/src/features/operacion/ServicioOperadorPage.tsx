@@ -278,7 +278,7 @@ export function ServicioOperadorPage() {
           Servicio #{servicio.numero} · {servicio.cliente.nombre_comercial}
         </Text>
         <Text size="sm" c="dimmed">
-          {servicio.unidad.apodo} · {new Date(`${servicio.fecha}T00:00:00`).toLocaleDateString("es-MX")}
+          {servicio.unidad.variante ?? servicio.unidad.apodo} · {new Date(`${servicio.fecha}T00:00:00`).toLocaleDateString("es-MX")}
         </Text>
       </Card>
 

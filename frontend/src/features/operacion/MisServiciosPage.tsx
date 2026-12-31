@@ -19,7 +19,7 @@ function estadoTexto(servicio: ServicioDetalle): string {
 function rutaCorta(servicio: ServicioDetalle): string {
   const primero = servicio.viajes[0];
   const ultimo = servicio.viajes[servicio.viajes.length - 1];
-  const origen = primero?.origen?.nombre ?? servicio.unidad.apodo;
+  const origen = primero?.origen?.nombre ?? servicio.unidad.variante ?? servicio.unidad.apodo;
   const destino = ultimo?.destino?.nombre ?? primero?.destino?.nombre;
   return destino ? `${origen} → ${destino}` : origen;
 }
@@ -36,7 +36,7 @@ function ServicioCard({ servicio }: { servicio: ServicioDetalle }) {
           </Badge>
         </Group>
         <Text size="sm" c="dimmed" mt={4}>
-          {servicio.unidad.apodo} · {rutaCorta(servicio)}
+          {servicio.unidad.variante ?? servicio.unidad.apodo} · {rutaCorta(servicio)}
         </Text>
       </div>
     </Card>

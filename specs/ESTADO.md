@@ -633,3 +633,10 @@ migraciones (subir, bajar y volver a subir `0016`/`0017`, con una factura existe
   gastos. Las cargas de viajes que no existen en la app tienen `servicio_id` nulo y guardan unidad,
   operador, cliente, destino y km en texto. `fuente` dice de qué hoja y fila salió cada una, y `nota`
   qué se corrigió. Los km del Excel tienen prioridad sobre la distancia capturada del viaje.
+
+## Las RAM (31 dic 2026)
+
+- Hay una sola unidad RAM en el catálogo (placa 69BD7K) y Vlad pidió usar los mismos datos para todas.
+  `unidad.variantes` (`RAM AMARILLA`, `RAM BLANCA`) son las opciones que salen al registrar y
+  `servicio.unidad_variante` guarda cuál se usó (migración `0025`). Es solo para estadísticas y se
+  puede cambiar aunque el servicio esté facturado; **la Carta Porte siempre lleva la placa de la unidad**.

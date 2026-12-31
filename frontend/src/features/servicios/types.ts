@@ -91,6 +91,7 @@ export interface ViajeOut {
 export interface ServicioCreate {
   cliente_id: string;
   unidad_id: string;
+  unidad_variante?: string | null;
   operador_id: string;
   fecha: string;
   subtotal?: number | null;
@@ -102,6 +103,7 @@ export interface ServicioCreate {
 
 export interface ServicioUpdate {
   unidad_id?: string;
+  unidad_variante?: string | null;
   operador_id?: string;
   fecha?: string;
   subtotal?: number | null;
@@ -119,7 +121,7 @@ export interface ServicioDetalle {
   timbrado_anticipado: boolean;
   timbrado_modo: TimbradoModo;
   cliente: { id: string; nombre_comercial: string; modo_acuse: string; regimen_receptor: string };
-  unidad: { id: string; apodo: string; tipo_medidor: string; num_barras: number | null };
+  unidad: { id: string; apodo: string; tipo_medidor: string; num_barras: number | null; variante: string | null; variantes: string[] };
   operador: { id: string; nombre: string };
   subtotal: number | null;
   notas: string | null;

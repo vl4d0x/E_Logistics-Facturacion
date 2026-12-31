@@ -94,7 +94,7 @@ def listar(session: Session) -> list[dict]:
                 "fecha": s.fecha,
                 "cliente": clientes[s.cliente_id].nombre_comercial,
                 "destinos": ", ".join(destinos) or "—",
-                "unidad": unidad.apodo if unidad else None,
+                "unidad": s.unidad_variante or (unidad.apodo if unidad else None),
                 "operador": operador.nombre if operador else None,
                 "km": km_servicio(vs, cargas.get(s.id, [])) or None,
                 "cargas": [_carga_out(c) for c in cargas.get(s.id, [])],

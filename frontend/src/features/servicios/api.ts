@@ -101,6 +101,21 @@ export function useEditarServicio(id: string) {
   });
 }
 
+/** Qué camioneta fue (solo estadísticas): se puede cambiar aunque el servicio ya esté facturado. */
+export function useUnidadVariante(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (variante: string | null) =>
+      api.put<ServicioDetalle>(`/api/v1/servicios/${id}/unidad-variante`, { variante }),
+    onSuccess: () => {
+      invalidarServicios(client, id);
+      client.invalidateQueries({ queryKey: ["combustible"] });
+      notifications.show({ color: "green", message: "Guardado" });
+    },
+    onError: (err) => toastError(err, "No se pudo guardar"),
+  });
+}
+
 /** Un viaje del formulario de edición: `key` es el id real si ya existía, o `nuevo-…`. */
 export type ViajeEdicion = ViajeIn & { key: string };
 

@@ -41,7 +41,7 @@ export function MensajeWhatsappModal({
     if (!opened) return;
     setOperador(servicio.operador.nombre.split(" ")[0]);
     setAcompanantes("");
-    setUnidad(servicio.unidad.apodo);
+    setUnidad(servicio.unidad.variante ?? servicio.unidad.apodo);
     setDestinos(destinosIniciales(servicio));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);

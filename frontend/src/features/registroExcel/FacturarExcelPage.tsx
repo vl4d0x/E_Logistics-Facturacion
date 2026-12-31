@@ -44,6 +44,7 @@ import { api, ApiError } from "../../lib/api";
 import { pesos } from "../../lib/money";
 import { numberInputValue } from "../../lib/numberInput";
 import { clientesApi, operadoresApi, unidadesApi, useMercancias } from "../catalogos/api";
+import { opcionesUnidad, partirUnidad, valorUnidad } from "../catalogos/unidadOpciones";
 import { LugarSelect } from "../servicios/components/LugarSelect";
 import {
   descargarRegistro,
@@ -505,7 +506,10 @@ function FilaEditor({
   const cliente = clientes?.items.find((c) => c.id === clienteId);
 
   const [operadorId, setOperadorId] = useState<string | null>(propuesta.operador?.id ?? null);
-  const [unidadId, setUnidadId] = useState<string | null>(propuesta.unidad?.id ?? null);
+  const [unidadValor, setUnidadValor] = useState<string | null>(
+    valorUnidad(propuesta.unidad?.id, propuesta.unidad?.variante),
+  );
+  const { unidad_id: unidadId, unidad_variante: unidadVariante } = partirUnidad(unidadValor);
   const [fecha, setFecha] = useState(propuesta.fecha ?? "");
   const [subtotal, setSubtotal] = useState<number | null>(propuesta.subtotal ? Number(propuesta.subtotal) : null);
   const [origen, setOrigen] = useState<LugarDraft>(lugarDraft(propuesta.origen, propuesta.datos.origen ?? ""));
@@ -611,6 +615,7 @@ function FilaEditor({
       cliente_id: clienteId,
       operador_id: operadorId,
       unidad_id: unidadId,
+      unidad_variante: unidadVariante,
       fecha,
       subtotal,
       sin_carta_porte: sinCartaPorte,
@@ -723,9 +728,9 @@ function FilaEditor({
           <Select
             label="Unidad"
             searchable
-            data={(unidades?.items ?? []).map((u) => ({ value: u.id, label: `${u.apodo} · ${u.placa}` }))}
-            value={unidadId}
-            onChange={setUnidadId}
+            data={opcionesUnidad(unidades?.items ?? [], unidadValor, true)}
+            value={unidadValor}
+            onChange={setUnidadValor}
             description={`Excel: ${propuesta.datos.unidad ?? "—"}`}
             error={intentado && !unidadId ? "Elige la unidad" : undefined}
           />

@@ -24,6 +24,7 @@ class UnidadBase(BaseModel):
     num_barras: int | None = None
     capacidad_tanque_l: float | None = None
     tipo_combustible: str | None = None
+    variantes: list[str] | None = None
 
     @model_validator(mode="after")
     def _check_num_barras(self) -> "UnidadBase":
@@ -53,6 +54,7 @@ class UnidadUpdate(BaseModel):
     num_barras: int | None = None
     capacidad_tanque_l: float | None = None
     tipo_combustible: str | None = None
+    variantes: list[str] | None = None
 
 
 class UnidadOut(UnidadBase):

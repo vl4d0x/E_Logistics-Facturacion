@@ -287,6 +287,18 @@ def _buscar_unidad(session: Session, texto: str) -> dict | None:
     return None
 
 
+# Colores como los abrevian en el Excel → como van en el nombre de la variante.
+_COLORES = {"AMAR": "AMARILLA", "BCA": "BLANCA", "BLANC": "BLANCA", "GRIS": "GRIS", "ROJ": "ROJA", "RJA": "ROJA"}
+
+
+def _variante_de(session: Session, unidad: dict | None, texto: str) -> str | None:
+    """"RAM AMAR" → "RAM AMARILLA", si la unidad tiene variantes."""
+    u = session.get(Unidad, unidad["id"]) if unidad else None
+    n = normalizar(texto)
+    colores = {c for clave, c in _COLORES.items() if clave in n}
+    return next((v for v in (u.variantes or []) if colores & set(normalizar(v).split())), None) if u else None
+
+
 def _dueno_catalogo(cliente: Cliente) -> uuid.UUID:
     return cliente.hereda_de_id or cliente.id
 
@@ -421,6 +433,8 @@ def propuesta(session: Session, numero_fila: int, cliente_id: uuid.UUID | None =
         avisos.append(f"El operador “{d.get('operador') or '—'}” no está en el catálogo")
     elif len(operadores_excel) > 1:
         avisos.append(f"El Excel trae {len(operadores_excel)} operadores ({d.get('operador')}): la Carta Porte lleva uno, revisa cuál")
+    if unidad_p is not None:
+        unidad_p["variante"] = _variante_de(session, unidad_p, d.get("unidad") or "")
     if unidad_p is None:
         avisos.append(f"La unidad “{d.get('unidad') or '—'}” no está en el catálogo")
     subtotal = _decimal(d.get("subtotal"))
@@ -569,6 +583,7 @@ def crear_servicio(session: Session, numero_fila: int, data: CrearDesdeFilaIn, u
         ServicioCreate(
             cliente_id=data.cliente_id,
             unidad_id=data.unidad_id,
+            unidad_variante=data.unidad_variante,
             operador_id=data.operador_id,
             fecha=data.fecha,
             subtotal=data.subtotal,

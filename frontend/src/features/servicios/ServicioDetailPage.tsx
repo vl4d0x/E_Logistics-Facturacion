@@ -13,6 +13,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Select,
 } from "@mantine/core";
 import {
   IconAlertTriangle,
@@ -39,6 +40,7 @@ import {
   useReabrirViaje,
   useServicio,
   useTerminarViaje,
+  useUnidadVariante,
 } from "./api";
 import { descargarFactura } from "../facturas/api";
 import { OperatorReportCard } from "../operacion/components/OperatorReportCard";
@@ -255,6 +257,7 @@ export function ServicioDetailPage() {
   const eliminarViaje = useEliminarViaje(id ?? "");
   const duplicar = useDuplicarServicio(id ?? "");
   const cancelar = useCancelarServicio(id ?? "");
+  const cambiarVariante = useUnidadVariante(id ?? "");
   const marcarTerminado = useMarcarTerminado(id ?? "");
 
   const [duplicarAbierto, setDuplicarAbierto] = useState(false);
@@ -340,7 +343,7 @@ export function ServicioDetailPage() {
               Servicio #{servicio.numero}
             </Text>
             <Text c="dimmed" size="sm">
-              {servicio.cliente.nombre_comercial} · {servicio.unidad.apodo} · {servicio.operador.nombre} ·{" "}
+              {servicio.cliente.nombre_comercial} · {servicio.unidad.variante ?? servicio.unidad.apodo} · {servicio.operador.nombre} ·{" "}
               {new Date(`${servicio.fecha}T00:00:00`).toLocaleDateString("es-MX")}
             </Text>
           </div>
@@ -387,6 +390,20 @@ export function ServicioDetailPage() {
           <Text size="sm" c="dimmed" mt="xs">
             {servicio.notas}
           </Text>
+        )}
+        {servicio.unidad.variantes.length > 0 && (
+          <Select
+            mt="sm"
+            maw={280}
+            label={`¿Qué ${servicio.unidad.apodo} se usó?`}
+            description="Solo para estadísticas, no cambia la factura"
+            placeholder="Sin especificar"
+            clearable
+            data={servicio.unidad.variantes}
+            value={servicio.unidad.variante}
+            disabled={cambiarVariante.isPending}
+            onChange={(v) => cambiarVariante.mutate(v)}
+          />
         )}
         {servicio.datos_fiscales_bloqueados && (
           <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mt="md">

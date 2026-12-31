@@ -104,7 +104,7 @@ def analisis(
     for s in servicios:
         vs, cs = viajes[s.id], cargas[s.id]
         km = km_servicio(vs, cs)
-        apodo = unidades[s.unidad_id].apodo if s.unidad_id in unidades else "SIN UNIDAD"
+        apodo = s.unidad_variante or (unidades[s.unidad_id].apodo if s.unidad_id in unidades else "SIN UNIDAD")
         t = totales[(apodo, _mes(s.fecha))]
         t["km"] += km
         t["litros"] += sum((c.litros for c in cs), Decimal(0))

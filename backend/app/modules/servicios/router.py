@@ -28,6 +28,7 @@ from app.modules.servicios.schemas import (
     ServicioListItemOut,
     ServicioUpdate,
     SinAcuseIn,
+    UnidadVarianteIn,
     TerminarEnBloqueIn,
     TerminarEnBloqueOut,
     TerminarViajeIn,
@@ -102,6 +103,14 @@ def editar_servicio(
     servicio_id: uuid.UUID, body: ServicioUpdate, session: Session = Depends(get_session)
 ) -> ServicioDetalleOut:
     servicio = service.update_servicio(session, servicio_id, body)
+    return service.build_servicio_detalle(session, servicio)
+
+
+@router.put("/servicios/{servicio_id}/unidad-variante", response_model=ServicioDetalleOut)
+def cambiar_unidad_variante(
+    servicio_id: uuid.UUID, body: UnidadVarianteIn, session: Session = Depends(get_session)
+) -> ServicioDetalleOut:
+    servicio = service.set_unidad_variante(session, servicio_id, body.variante)
     return service.build_servicio_detalle(session, servicio)
 
 

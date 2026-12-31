@@ -6,6 +6,7 @@ import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { numberInputValue } from "../../../lib/numberInput";
 import { operadoresApi, unidadesApi, useMercancias } from "../../catalogos/api";
+import { opcionesUnidad, partirUnidad, valorUnidad } from "../../catalogos/unidadOpciones";
 import { fetchDistanciaSugerida, useAgregarViaje, useEditarServicio, useEditarViaje, useEliminarViaje } from "../../servicios/api";
 import { LugarSelect } from "../../servicios/components/LugarSelect";
 import { useGuardarMercancias } from "../api";
@@ -428,6 +429,7 @@ export function UnidadOperadorEditable({ servicioId, detalle }: { servicioId: st
   const editar = useEditarServicio(servicioId);
   const { data: unidades } = unidadesApi.useList("true", "");
   const { data: operadores } = operadoresApi.useList("true", "");
+  const unidadValor = valorUnidad(detalle.unidad_id, detalle.unidad_variante);
 
   return (
     <Stack gap="sm">
@@ -436,9 +438,12 @@ export function UnidadOperadorEditable({ servicioId, detalle }: { servicioId: st
           label="Unidad"
           searchable
           allowDeselect={false}
-          data={(unidades?.items ?? []).map((u) => ({ value: u.id, label: `${u.apodo} · ${u.placa}` }))}
-          value={detalle.unidad_id ?? null}
-          onChange={(v) => v && v !== detalle.unidad_id && editar.mutate({ unidad_id: v })}
+          data={opcionesUnidad(unidades?.items ?? [], unidadValor, true)}
+          value={unidadValor}
+          onChange={(v) => {
+            const { unidad_id, unidad_variante } = partirUnidad(v);
+            if (unidad_id && v !== unidadValor) editar.mutate({ unidad_id, unidad_variante });
+          }}
         />
         <Select
           label="Operador"
