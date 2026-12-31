@@ -29,6 +29,9 @@ def _carga_out(c: CargaCombustible) -> dict:
         "importe": c.importe,
         "odometro_km": c.odometro_km,
         "tanque_lleno": c.tanque_lleno,
+        "estimado": c.estimado,
+        "nota": c.nota,
+        "fuente": c.fuente,
     }
 
 
@@ -47,8 +50,24 @@ def _cargada_at(data: CargaAdminEdit) -> datetime:
     return mx_a_utc(datetime.combine(data.fecha, time(12, 0)))
 
 
+def km_servicio(viajes: list[Viaje], cargas: list[CargaCombustible]) -> float:
+    """Km del servicio: los que reportó el operador; si no, los del Excel de gastos (reales, ida y
+    vuelta); si no, la distancia capturada del viaje."""
+    reportados = [v.km_reportado for v in viajes]
+    if viajes and all(reportados):
+        return float(sum(reportados))
+    if cargas and all(c.km for c in cargas):
+        return float(sum(c.km for c in cargas))
+    return float(sum((v.km_reportado or v.distancia_km or 0) for v in viajes))
+
+
+def nombre_unidad(c: CargaCombustible, unidades: dict) -> str:
+    return unidades[c.unidad_id].apodo if c.unidad_id in unidades else (c.unidad_texto or "SIN UNIDAD")
+
+
 def listar(session: Session) -> list[dict]:
-    """Servicios no cancelados, del más reciente al más viejo, con sus cargas."""
+    """Servicios no cancelados con sus cargas, y las cargas sin servicio (`servicio_id` None), del
+    más reciente al más viejo."""
     servicios = session.exec(
         filtro_servicios(select(Servicio)).order_by(Servicio.fecha.desc(), Servicio.numero.desc())
     ).all()
@@ -69,6 +88,7 @@ def listar(session: Session) -> list[dict]:
         unidad, operador = unidades.get(s.unidad_id), operadores.get(s.operador_id)
         items.append(
             {
+                "clave": s.id,
                 "servicio_id": s.id,
                 "numero": s.numero,
                 "fecha": s.fecha,
@@ -76,10 +96,26 @@ def listar(session: Session) -> list[dict]:
                 "destinos": ", ".join(destinos) or "—",
                 "unidad": unidad.apodo if unidad else None,
                 "operador": operador.nombre if operador else None,
-                "km": sum((v.km_reportado or v.distancia_km or 0) for v in vs) or None,
+                "km": km_servicio(vs, cargas.get(s.id, [])) or None,
                 "cargas": [_carga_out(c) for c in cargas.get(s.id, [])],
             }
         )
+    for c in cargas.get(None, []):
+        items.append(
+            {
+                "clave": c.id,
+                "servicio_id": None,
+                "numero": None,
+                "fecha": a_hora_mx(c.cargada_at).date(),
+                "cliente": c.cliente_texto or "Sin cliente",
+                "destinos": c.destino_texto or "—",
+                "unidad": nombre_unidad(c, unidades),
+                "operador": c.operador_texto,
+                "km": c.km,
+                "cargas": [_carga_out(c)],
+            }
+        )
+    items.sort(key=lambda i: (i["fecha"], i["numero"] or 0), reverse=True)
     return items
 
 
@@ -122,6 +158,7 @@ def editar(session: Session, carga_id: uuid.UUID, data: CargaAdminEdit) -> dict:
         raise AppError("not_found", "Carga no encontrada", 404)
     carga.litros, carga.importe, carga.precio_litro = data.litros, data.importe, _precio(data)
     carga.odometro_km, carga.tanque_lleno = data.odometro_km, data.tanque_lleno
+    carga.estimado, carga.nota = False, None  # ya lo revisó una persona
     if a_hora_mx(carga.cargada_at).date() != data.fecha:  # conserva la hora que mandó el operador
         carga.cargada_at = _cargada_at(data)
     carga.updated_at = utcnow()
@@ -139,7 +176,7 @@ def xlsx(session: Session) -> bytes:
     ws.title = "Gasolina"
     ws.append(
         ["Fecha de carga", "Servicio #", "Fecha de servicio", "Cliente", "Destinos", "Unidad",
-         "Operador", "Km del servicio", "Litros", "Precio por litro", "Importe", "Odómetro", "Tanque lleno"]
+         "Operador", "Km del servicio", "Litros", "Precio por litro", "Importe", "Odómetro", "Tanque lleno", "Estimado", "Nota", "Fuente"]
     )
     for s in reversed(listar(session)):
         for i, c in enumerate(s["cargas"]):
@@ -147,9 +184,10 @@ def xlsx(session: Session) -> bytes:
                 [c["fecha"], s["numero"], s["fecha"], s["cliente"], s["destinos"], s["unidad"],
                  s["operador"], s["km"] if i == 0 else None, float(c["litros"]),
                  float(c["precio_litro"]), float(c["importe"]), c["odometro_km"],
-                 {True: "Sí", False: "No"}.get(c["tanque_lleno"])]
+                 {True: "Sí", False: "No"}.get(c["tanque_lleno"]),
+                 "Sí" if c["estimado"] else None, c["nota"], c["fuente"]]
             )
-    for columna, ancho in zip("ABCDEFGHIJKLM", (15, 11, 17, 24, 40, 18, 24, 16, 10, 16, 12, 12, 13)):
+    for columna, ancho in zip("ABCDEFGHIJKLMNOP", (15, 11, 17, 24, 40, 18, 24, 16, 10, 16, 12, 12, 13, 10, 40, 36)):
         ws.column_dimensions[columna].width = ancho
     for fila in ws.iter_rows(min_row=2):
         fila[0].number_format = fila[2].number_format = "dd/mm/yyyy"

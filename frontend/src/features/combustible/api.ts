@@ -9,11 +9,16 @@ export interface Carga {
   importe: string;
   odometro_km: number | null;
   tanque_lleno: boolean | null;
+  estimado: boolean;
+  nota: string | null;
+  fuente: string | null;
 }
 
+/** Un servicio de la app, o una carga del historial de Excel sin servicio (`servicio_id` null). */
 export interface ServicioGasolina {
-  servicio_id: string;
-  numero: number;
+  clave: string;
+  servicio_id: string | null;
+  numero: number | null;
   fecha: string;
   cliente: string;
   destinos: string;
@@ -32,7 +37,7 @@ export interface DatosCarga {
 }
 
 export interface GuardarCarga extends DatosCarga {
-  servicioId: string;
+  servicioId: string | null;
   id: string;
   editar: boolean;
 }
@@ -62,8 +67,8 @@ export interface MesGasolina {
 }
 
 export interface DetalleServicio {
-  servicio_id: string;
-  numero: number;
+  servicio_id: string | null;
+  numero: number | null;
   fecha: string;
   cliente: string;
   destinos: string;
@@ -74,7 +79,6 @@ export interface DetalleServicio {
 }
 
 export interface UnidadGasolina extends Resumen {
-  unidad_id: string;
   unidad: string;
   gasto: number;
   litros: number;
@@ -90,12 +94,11 @@ export interface PuntoPeso {
 }
 
 export interface Analisis {
-  opciones: { meses: string[]; unidades: { id: string; nombre: string }[]; clientes: { id: string; nombre: string }[] };
+  opciones: { meses: string[]; unidades: string[]; clientes: string[] };
   resumen: Resumen & {
     gasto: number;
     litros: number;
     gasto_es_estimado: boolean;
-    pct_km_estimados: number | null;
     servicios_sin_km: number;
   };
   meses: MesGasolina[];
@@ -117,14 +120,14 @@ const KEY = ["combustible"];
 export const useGasolina = () =>
   useQuery({ queryKey: KEY, queryFn: () => api.get<{ items: ServicioGasolina[] }>("/api/v1/combustible") });
 
-export const useAnalisisGasolina = (periodo: string, unidadId: string | null, clienteId: string | null) =>
+export const useAnalisisGasolina = (periodo: string, unidad: string | null, cliente: string | null) =>
   useQuery({
-    queryKey: [...KEY, "analisis", periodo, unidadId, clienteId],
+    queryKey: [...KEY, "analisis", periodo, unidad, cliente],
     placeholderData: keepPreviousData,
     queryFn: () => {
       const p = new URLSearchParams({ periodo });
-      if (unidadId) p.set("unidad_id", unidadId);
-      if (clienteId) p.set("cliente_id", clienteId);
+      if (unidad) p.set("unidad", unidad);
+      if (cliente) p.set("cliente", cliente);
       return api.get<Analisis>(`/api/v1/combustible/analisis?${p}`);
     },
   });

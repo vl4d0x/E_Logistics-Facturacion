@@ -1,5 +1,5 @@
 // Captura rápida de gasolina: un renglón por servicio; litros + importe y Enter.
-import { ActionIcon, Button, Checkbox, Group, NumberInput, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Badge, Button, Checkbox, Group, NumberInput, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconChartBar, IconDownload, IconPencil, IconSearch, IconTrash } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
@@ -61,7 +61,7 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
       {
         onSuccess: () => {
           limpiar();
-          notifications.show({ color: "green", message: `Gasolina guardada en el servicio #${servicio.numero}` });
+          notifications.show({ color: "green", message: servicio.numero ? `Gasolina guardada en el servicio #${servicio.numero}` : "Gasolina guardada" });
         },
         onError: avisarError,
       },
@@ -72,8 +72,14 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
     <Card>
       <Stack gap="xs">
         <div>
-          <Text size="sm" fw={700}>
-            {fechaCorta(servicio.fecha)} · #{servicio.numero} · {servicio.cliente}
+          <Text size="sm" fw={700} component="div">
+            {fechaCorta(servicio.fecha)}
+            {servicio.numero ? ` · #${servicio.numero}` : ""} · {servicio.cliente}
+            {!servicio.servicio_id && (
+              <Badge ml={8} size="sm" variant="light" color="gray">
+                Sin servicio en la app
+              </Badge>
+            )}
           </Text>
           <Text size="xs" c="dimmed">
             {[servicio.destinos, servicio.unidad, servicio.operador, servicio.km ? `${servicio.km} km` : null]
@@ -88,6 +94,11 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
               {fechaCorta(c.fecha)} · {Number(c.litros)} L · {pesos(c.importe)} · {pesos(c.precio_litro)}/L
               {c.odometro_km ? ` · odómetro ${c.odometro_km.toLocaleString("es-MX")}` : ""}
               {c.tanque_lleno ? " · tanque lleno" : ""}
+              {c.nota && (
+                <Text span size="xs" c="dimmed" display="block">
+                  {c.nota}
+                </Text>
+              )}
             </Text>
             <ActionIcon variant="subtle" color="gray" aria-label="Editar carga" onClick={() => editar(c)}>
               <IconPencil size={16} />
@@ -108,7 +119,7 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
           </Group>
         ))}
 
-        <form onSubmit={guardar}>
+        {(servicio.servicio_id || editando) && (<form onSubmit={guardar}>
           <Group align="flex-end" gap="xs">
             <TextInput type="date" label="Fecha de carga" value={fecha} onChange={(e) => setFecha(e.currentTarget.value)} />
             <NumberInput
@@ -151,7 +162,7 @@ function Renglon({ servicio }: { servicio: ServicioGasolina }) {
               </Button>
             )}
           </Group>
-        </form>
+        </form>)}
         {precio !== null && (
           <Text size="xs" c={precioRaro ? "orange" : "dimmed"}>
             {pesos(precio)} por litro{precioRaro ? " · revisa, se sale de lo normal" : ""}
@@ -170,18 +181,18 @@ export function GasolinaPage() {
   // Lo que se guarda en esta visita se queda a la vista aunque el filtro sea "Sin gasolina".
   const [sinAlEntrar, setSinAlEntrar] = useState<Set<string> | null>(null);
   if (data && !sinAlEntrar) {
-    setSinAlEntrar(new Set(data.items.filter((s) => !s.cargas.length).map((s) => s.servicio_id)));
+    setSinAlEntrar(new Set(data.items.filter((s) => !s.cargas.length).map((s) => s.clave)));
   }
 
   const texto = q.trim().toLowerCase();
   const items = (data?.items ?? [])
     .filter((s) =>
-      filtro === "todos" ? true : filtro === "con" ? s.cargas.length > 0 : !s.cargas.length || sinAlEntrar?.has(s.servicio_id),
+      filtro === "todos" ? true : filtro === "con" ? s.cargas.length > 0 : !s.cargas.length || sinAlEntrar?.has(s.clave),
     )
     .filter(
       (s) =>
         !texto ||
-        [`#${s.numero}`, fechaCorta(s.fecha), s.cliente, s.destinos, s.unidad, s.operador]
+        [s.numero ? `#${s.numero}` : "sin servicio", fechaCorta(s.fecha), s.cliente, s.destinos, s.unidad, s.operador]
           .join(" ")
           .toLowerCase()
           .includes(texto),
@@ -222,7 +233,7 @@ export function GasolinaPage() {
       {isError && <Text c="red">No se pudieron cargar los servicios.</Text>}
       {data && !items.length && <Text c="dimmed">No hay servicios con este filtro.</Text>}
       {items.slice(0, limite).map((s) => (
-        <Renglon key={s.servicio_id} servicio={s} />
+        <Renglon key={s.clave} servicio={s} />
       ))}
       {items.length > limite && (
         <Button variant="subtle" onClick={() => setLimite(limite + 30)}>

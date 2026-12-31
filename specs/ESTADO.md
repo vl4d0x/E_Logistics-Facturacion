@@ -629,3 +629,7 @@ migraciones (subir, bajar y volver a subir `0016`/`0017`, con una factura existe
   es una estimación: el gasto de la unidad en el mes repartido según los km de cada servicio. Los
   meses de una unidad sin cargas capturadas no entran a los promedios.
 - Km/L a tanque lleno: km entre dos cargas llenas con odómetro ÷ litros repuestos.
+- **Cargas sin servicio** (migración `0024`): el historial de gasolina de 2026 se importó del Excel de
+  gastos. Las cargas de viajes que no existen en la app tienen `servicio_id` nulo y guardan unidad,
+  operador, cliente, destino y km en texto. `fuente` dice de qué hoja y fila salió cada una, y `nota`
+  qué se corrigió. Los km del Excel tienen prioridad sobre la distancia capturada del viaje.

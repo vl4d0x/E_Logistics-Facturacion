@@ -5,7 +5,11 @@ UNIDAD Y MES (km del mes ÷ litros del mes) y el costo de cada servicio se ESTIM
 gasto de su unidad en ese mes según sus km. Un mes en que la unidad no tiene cargas capturadas no
 se puede medir: sus km quedan fuera de los promedios (si no, el costo por km saldría más bajo de lo
 real). El mes es el del servicio. Solo lectura.
+
+Las cargas sin servicio (historial de Excel) cuentan como un viaje propio, con los km del Excel. Las
+unidades y los clientes se identifican por NOMBRE porque muchos de ese historial no están en catálogo.
 """
+import re
 import uuid
 from collections import defaultdict
 from decimal import Decimal
@@ -15,11 +19,15 @@ from sqlmodel import Session, select
 
 from app.core.tiempo import a_hora_mx, hoy_mx
 from app.modules.catalogos.models import Cliente, Lugar, Operador, Unidad
-from app.modules.combustible.service import _carga_out, _por_id, filtro_servicios
+from app.modules.combustible.service import _carga_out, _por_id, filtro_servicios, km_servicio, nombre_unidad
 from app.modules.dashboard.estadisticas import _mes, _sumar_meses
 from app.modules.facturacion.models import EstadoFactura, Factura
 from app.modules.operacion.models import CargaCombustible
 from app.modules.servicios.models import Servicio, Viaje, ViajeMercancia
+
+
+# Destinos del Excel que no dicen a dónde se fue: no sirven para comparar por destino.
+_DESTINO_GENERICO = re.compile(r"entrega|entreca|reco|destino|servicio|toluca|mudanza", re.I)
 
 
 def _div(a, b, dec: int = 2) -> float | None:
@@ -62,7 +70,7 @@ def _resumen(filas: list[dict]) -> dict[str, Any]:
 
 
 def analisis(
-    session: Session, periodo: str, unidad_id: uuid.UUID | None = None, cliente_id: uuid.UUID | None = None
+    session: Session, periodo: str, unidad: str | None = None, cliente: str | None = None
 ) -> dict[str, Any]:
     """`periodo`: "6", "12" (últimos N meses), "0" (todo) o un mes "YYYY-MM"."""
     clientes, unidades = _por_id(session, Cliente), _por_id(session, Unidad)
@@ -95,28 +103,45 @@ def analisis(
     totales: dict[tuple, dict] = defaultdict(lambda: {"km": 0.0, "litros": Decimal(0), "importe": Decimal(0)})
     for s in servicios:
         vs, cs = viajes[s.id], cargas[s.id]
-        km = sum(float(v.km_reportado or v.distancia_km or 0) for v in vs)
-        t = totales[(s.unidad_id, _mes(s.fecha))]
+        km = km_servicio(vs, cs)
+        apodo = unidades[s.unidad_id].apodo if s.unidad_id in unidades else "SIN UNIDAD"
+        t = totales[(apodo, _mes(s.fecha))]
         t["km"] += km
         t["litros"] += sum((c.litros for c in cs), Decimal(0))
         t["importe"] += sum((c.importe for c in cs), Decimal(0))
         filas.append(
             {
                 "id": s.id, "numero": s.numero, "fecha": s.fecha, "mes": _mes(s.fecha),
-                "unidad_id": s.unidad_id, "cliente_id": s.cliente_id,
+                "unidad": apodo,
                 "cliente": clientes[s.cliente_id].nombre_comercial,
                 "operador": operadores[s.operador_id].nombre if s.operador_id in operadores else None,
                 "destinos": ", ".join(lugares[v.destino_lugar_id].nombre for v in vs if v.destino_lugar_id in lugares) or "—",
                 "km": km,
-                "km_reales": sum(float(v.km_reportado or 0) for v in vs),
                 "peso": sum(peso_viaje[v.id] for v in vs),
                 "facturado": facturado.get(s.id),
                 "cargas": cs,
             }
         )
+    for c in cargas[None]:
+        fecha, km = a_hora_mx(c.cargada_at).date(), float(c.km or 0)
+        nombre = nombre_unidad(c, unidades)
+        if km:  # sin km no se sabe qué recorrió con esa gasolina: no entra al rendimiento
+            t = totales[(nombre, _mes(fecha))]
+            t["km"] += km
+            t["litros"] += c.litros
+            t["importe"] += c.importe
+        filas.append(
+            {
+                "id": None, "numero": None, "fecha": fecha, "mes": _mes(fecha), "unidad": nombre,
+                "cliente": c.cliente_texto or "Sin cliente", "operador": c.operador_texto,
+                "destinos": c.destino_texto or "—", "km": km, "peso": 0, "facturado": None, "cargas": [c],
+            }
+        )
+    filas.sort(key=lambda f: (f["fecha"], f["numero"] or 0))
+
     # 2) A cada servicio le toca gasolina según sus km.
     for f in filas:
-        t = totales[(f["unidad_id"], f["mes"])]
+        t = totales[(f["unidad"], f["mes"])]
         medible = t["km"] > 0 and t["litros"] > 0 and f["km"] > 0
         f["costo"] = float(t["importe"]) * f["km"] / t["km"] if medible else None
         f["litros_est"] = float(t["litros"]) * f["km"] / t["km"] if medible else None
@@ -127,14 +152,8 @@ def analisis(
     todos_meses = sorted({f["mes"] for f in filas} | {actual})
     opciones = {
         "meses": todos_meses[::-1],
-        "unidades": sorted(
-            ({"id": i, "nombre": unidades[i].apodo} for i in {f["unidad_id"] for f in filas} if i in unidades),
-            key=lambda x: x["nombre"],
-        ),
-        "clientes": sorted(
-            ({"id": i, "nombre": clientes[i].nombre_comercial} for i in {f["cliente_id"] for f in filas}),
-            key=lambda x: x["nombre"],
-        ),
+        "unidades": sorted({f["unidad"] for f in filas}),
+        "clientes": sorted({f["cliente"] for f in filas}),
     }
     if "-" in periodo:
         desde = hasta = periodo
@@ -142,11 +161,12 @@ def analisis(
         n = int(periodo)
         desde = _mes(_sumar_meses(hoy.replace(day=1), 1 - n)) if n else todos_meses[0]
         hasta = max(actual, todos_meses[-1])
+    filas_todas = filas
     filas = [
         f for f in filas
         if desde <= f["mes"] <= hasta
-        and (unidad_id is None or f["unidad_id"] == unidad_id)
-        and (cliente_id is None or f["cliente_id"] == cliente_id)
+        and (unidad is None or f["unidad"] == unidad)
+        and (cliente is None or f["cliente"] == cliente)
     ]
 
     def cargado(fs: list[dict]) -> dict[str, float]:
@@ -163,13 +183,9 @@ def analisis(
     # 4) Resumen. Con filtro de cliente el gasto es el estimado: el ticket pudo cargarse en un
     # servicio de otro cliente.
     resumen = {**_resumen(filas), **cargado(filas)}
-    if cliente_id:
+    if cliente:
         resumen["gasto"], resumen["litros"] = resumen["gasto_estimado"], resumen["litros_estimados"]
-    km_total = sum(f["km"] for f in filas)
-    resumen["gasto_es_estimado"] = cliente_id is not None
-    resumen["pct_km_estimados"] = (
-        round((km_total - sum(f["km_reales"] for f in filas)) * 100 / km_total) if km_total else None
-    )
+    resumen["gasto_es_estimado"] = cliente is not None
     resumen["servicios_sin_km"] = sum(1 for f in filas if not f["km"])
 
     # 5) Por mes
@@ -182,7 +198,7 @@ def analisis(
             {
                 "mes": m,
                 "en_curso": m == actual,
-                "gasto": r["gasto_estimado"] if cliente_id else c["gasto"],
+                "gasto": r["gasto_estimado"] if cliente else c["gasto"],
                 "facturado": r["facturado"],
                 "pct_facturado": r["pct_facturado"],
                 "precio_litro": _div(c["gasto"], c["litros"]),
@@ -193,20 +209,18 @@ def analisis(
 
     # 6) Por unidad, con su detalle y su rendimiento a tanque lleno
     cargas_unidad = defaultdict(list)
-    for cs in cargas.values():
-        for c in cs:
-            cargas_unidad[c.unidad_id].append(c)
+    for f in filas_todas:
+        cargas_unidad[f["unidad"]].extend(f["cargas"])
     por_unidad = []
-    for uid, fs in agrupar(lambda f: f["unidad_id"]).items():
-        tramos = [t for t in _tramos_tanque_lleno(cargas_unidad[uid]) if desde <= t["mes"] <= hasta]
+    for nombre, fs in agrupar(lambda f: f["unidad"]).items():
+        tramos = [t for t in _tramos_tanque_lleno(cargas_unidad[nombre]) if desde <= t["mes"] <= hasta]
         r, c = _resumen(fs), cargado(fs)
         por_unidad.append(
             {
-                "unidad_id": uid,
-                "unidad": unidades[uid].apodo if uid in unidades else "—",
+                "unidad": nombre,
                 **r,
-                "gasto": r["gasto_estimado"] if cliente_id else c["gasto"],
-                "litros": r["litros_estimados"] if cliente_id else c["litros"],
+                "gasto": r["gasto_estimado"] if cliente else c["gasto"],
+                "litros": r["litros_estimados"] if cliente else c["litros"],
                 "km_litro_tanque_lleno": _div(sum(t["km"] for t in tramos), sum(t["litros"] for t in tramos)),
                 "detalle": [
                     {
@@ -223,14 +237,14 @@ def analisis(
 
     # 7) Por cliente y por ruta (promedios por servicio)
     por_cliente = [
-        {"cliente": fs[0]["cliente"], **_resumen(fs)} for fs in agrupar(lambda f: f["cliente_id"]).values()
+        {"cliente": fs[0]["cliente"], **_resumen(fs)} for fs in agrupar(lambda f: f["cliente"]).values()
     ]
     por_cliente.sort(key=lambda c: -c["gasto_estimado"])
     por_destino = []
     for destinos, fs in agrupar(lambda f: f["destinos"]).items():
         med = [f for f in fs if f["costo"] is not None]
         cobrados = [f["facturado"] for f in med if f["facturado"]]
-        if med:
+        if med and (fs[0]["numero"] or not _DESTINO_GENERICO.search(destinos)):
             por_destino.append(
                 {
                     "destinos": destinos,
@@ -245,13 +259,13 @@ def analisis(
 
     # 8) Carga contra rendimiento: un punto por unidad y mes
     peso = []
-    for (uid, mes), fs in agrupar(lambda f: (f["unidad_id"], f["mes"])).items():
+    for (nombre, mes), fs in agrupar(lambda f: (f["unidad"], f["mes"])).items():
         con_peso = [f["peso"] for f in fs if f["peso"] > 0]
         rend = _resumen(fs)["km_litro"]
         if con_peso and rend:
             peso.append(
                 {
-                    "unidad": unidades[uid].apodo if uid in unidades else "—",
+                    "unidad": nombre,
                     "mes": mes,
                     "kg_promedio": round(sum(con_peso) / len(con_peso), 1),
                     "km_litro": rend,

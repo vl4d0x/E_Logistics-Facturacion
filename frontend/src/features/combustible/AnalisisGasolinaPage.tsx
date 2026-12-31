@@ -131,10 +131,16 @@ function DetalleUnidad({ unidad }: { unidad: UnidadGasolina }) {
         La gasolina estimada reparte lo cargado en el mes entre los servicios, según sus km.
       </Text>
       {unidad.detalle.map((s) => (
-        <Card key={s.servicio_id} style={{ padding: 14 }}>
-          <Text size="sm" fw={700} component={Link} to={`/admin/servicios/${s.servicio_id}`} c="inherit">
-            {fechaCorta(s.fecha)} · #{s.numero} · {s.cliente}
-          </Text>
+        <Card key={s.servicio_id ?? s.cargas[0].id} style={{ padding: 14 }}>
+          {s.servicio_id ? (
+            <Text size="sm" fw={700} component={Link} to={`/admin/servicios/${s.servicio_id}`} c="inherit">
+              {fechaCorta(s.fecha)} · #{s.numero} · {s.cliente}
+            </Text>
+          ) : (
+            <Text size="sm" fw={700}>
+              {fechaCorta(s.fecha)} · {s.cliente}
+            </Text>
+          )}
           <Text size="xs" c="dimmed">
             {[s.destinos, s.operador, s.km ? `${num(s.km, 1)} km` : "sin km"].filter(Boolean).join(" · ")}
           </Text>
@@ -144,6 +150,7 @@ function DetalleUnidad({ unidad }: { unidad: UnidadGasolina }) {
               Cargó {num(Number(c.litros), 3)} L · {pesos(c.importe)} · {pesos(c.precio_litro)}/L
               {c.odometro_km ? ` · odómetro ${num(c.odometro_km)}` : ""}
               {c.tanque_lleno ? " · tanque lleno" : ""}
+              {c.estimado ? " · estimado" : ""}
             </Text>
           ))}
         </Card>
@@ -160,7 +167,7 @@ export function AnalisisGasolinaPage() {
   const [verTodos, setVerTodos] = useState(false);
   const { data, isError } = useAnalisisGasolina(periodo, unidadId, clienteId);
   const r = data?.resumen;
-  const unidad = data?.unidades.find((u) => u.unidad_id === abierta);
+  const unidad = data?.unidades.find((u) => u.unidad === abierta);
   const destinos = data ? (verTodos ? data.destinos : data.destinos.slice(0, 10)) : [];
 
   return (
@@ -189,7 +196,7 @@ export function AnalisisGasolinaPage() {
           clearable
           value={unidadId}
           onChange={setUnidadId}
-          data={(data?.opciones.unidades ?? []).map((u) => ({ value: u.id, label: u.nombre }))}
+          data={data?.opciones.unidades ?? []}
         />
         <Select
           aria-label="Cliente"
@@ -198,7 +205,7 @@ export function AnalisisGasolinaPage() {
           searchable
           value={clienteId}
           onChange={setClienteId}
-          data={(data?.opciones.clientes ?? []).map((c) => ({ value: c.id, label: c.nombre }))}
+          data={data?.opciones.clientes ?? []}
         />
       </Group>
 
@@ -252,9 +259,9 @@ export function AnalisisGasolinaPage() {
             columnas={["Camioneta", "Km", "Litros", "Gasto", "Km/L", "Km/L tanque lleno", "$/km"]}
           >
             {data.unidades.map((u) => (
-              <Table.Tr key={u.unidad_id}>
+              <Table.Tr key={u.unidad}>
                 <Table.Td>
-                  <UnstyledButton onClick={() => setAbierta(u.unidad_id)}>
+                  <UnstyledButton onClick={() => setAbierta(u.unidad)}>
                     <Group gap={4} wrap="nowrap">
                       <Text size="sm" fw={600}>
                         {u.unidad}

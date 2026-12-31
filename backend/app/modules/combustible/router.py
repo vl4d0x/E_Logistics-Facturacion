@@ -26,11 +26,11 @@ def listar(session: Session = Depends(get_session)) -> dict:
 @router.get("/combustible/analisis")
 def ver_analisis(
     periodo: str = Query(default="12", pattern=r"^(0|[1-9]\d?|\d{4}-(0[1-9]|1[0-2]))$"),
-    unidad_id: uuid.UUID | None = None,
-    cliente_id: uuid.UUID | None = None,
+    unidad: str | None = None,
+    cliente: str | None = None,
     session: Session = Depends(get_session),
 ) -> dict:
-    return analisis.analisis(session, periodo, unidad_id, cliente_id)
+    return analisis.analisis(session, periodo, unidad, cliente)
 
 
 @router.put("/combustible/cargas/{carga_id}")

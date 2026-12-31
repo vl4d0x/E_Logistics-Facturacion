@@ -62,7 +62,7 @@ class CargaCombustible(TimestampMixin, table=True):
     # `default_factory`, el caller siempre lo da explícito.
     id: uuid.UUID = Field(primary_key=True)
     servicio_id: uuid.UUID | None = Field(default=None, foreign_key="servicio.id")
-    unidad_id: uuid.UUID = Field(foreign_key="unidad.id", nullable=False)
+    unidad_id: uuid.UUID | None = Field(default=None, foreign_key="unidad.id")
     operador_id: uuid.UUID | None = Field(default=None, foreign_key="operador.id")
     litros: Decimal = Field(nullable=False)
     precio_litro: Decimal = Field(nullable=False)
@@ -73,3 +73,13 @@ class CargaCombustible(TimestampMixin, table=True):
     tanque_lleno: bool | None = Field(default=None)  # None = no se capturó
     cargada_at: datetime = Field(nullable=False)
     registrada_por: uuid.UUID | None = Field(default=None, foreign_key="usuario.id")
+    # Datos del viaje como venían en el Excel de gastos. Son los únicos que hay si `servicio_id` es
+    # None (viajes anteriores a la app o vehículos que no están en el catálogo).
+    unidad_texto: str | None = Field(default=None)
+    operador_texto: str | None = Field(default=None)
+    cliente_texto: str | None = Field(default=None)
+    destino_texto: str | None = Field(default=None)
+    km: float | None = Field(default=None)  # recorridos del viaje, según el Excel
+    fuente: str | None = Field(default=None)  # "GASTOS ELOG. 2026 · MAR-26 fila 11"
+    nota: str | None = Field(default=None)  # qué se corrigió respecto al Excel
+    estimado: bool = Field(default=False, nullable=False)  # litros o importe calculados, no leídos

@@ -1,11 +1,12 @@
 import io
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 
 from openpyxl import load_workbook
 from sqlmodel import select
 
 from app.modules.facturacion.models import EstadoFactura, Factura
+from app.modules.operacion.models import CargaCombustible
 from app.modules.servicios.models import EstadoFacturacion, EstadoServicio, Servicio, Viaje
 from tests.test_operacion import API, _auth_headers, _setup
 
@@ -123,3 +124,40 @@ def test_tanque_lleno_y_edicion(client, session, admin_user):
     assert r.status_code == 200 and float(r.json()["precio_litro"]) == 25
     u = client.get(f"{API}/combustible/analisis?periodo=0", headers=headers).json()["unidades"][0]
     assert u["km_litro_tanque_lleno"] == 10  # 400 km / (10 + 30) L
+
+
+def test_cargas_sin_servicio(client, session, admin_user):
+    """Historial de Excel: viajes que no existen en la app y vehículos fuera del catálogo."""
+    headers = _auth_headers(client, "admin@test.mx")
+    _setup(client, headers)
+    comun = {"cargada_at": datetime(2026, 3, 3, 18, tzinfo=UTC), "precio_litro": 25, "unidad_texto": "KICKS",
+             "cliente_texto": "LESAFFRE", "fuente": "x"}
+    con_km = CargaCombustible(id=uuid.uuid4(), litros=10, importe=250, km=120, destino_texto="Aeropuerto", **comun)
+    sin_km = CargaCombustible(id=uuid.uuid4(), litros=40, importe=1000, estimado=True, nota="n", **comun)
+    session.add_all([con_km, sin_km])
+    session.commit()
+
+    sueltas = [i for i in client.get(f"{API}/combustible", headers=headers).json()["items"] if not i["servicio_id"]]
+    assert len(sueltas) == 2 and sueltas[0]["unidad"] == "KICKS"
+    d = client.get(f"{API}/combustible/analisis?periodo=2026-03&unidad=KICKS&cliente=LESAFFRE", headers=headers).json()
+    assert (d["resumen"]["km_litro"], d["resumen"]["servicios_sin_km"]) == (12, 1)  # la carga sin km no baja el rendimiento
+    todo = client.get(f"{API}/combustible/analisis?periodo=2026-03", headers=headers).json()
+    assert todo["resumen"]["gasto"] == 1250 and "KICKS" in todo["opciones"]["unidades"]
+    r = client.put(
+        f"{API}/combustible/cargas/{sin_km.id}", json={"fecha": "2026-03-03", "litros": "41", "importe": "1000"}, headers=headers
+    )
+    assert r.json()["estimado"] is False and r.json()["nota"] is None
+    assert client.get(f"{API}/export/combustible.xlsx", headers=headers).status_code == 200
+
+
+def test_km_del_excel_sobre_distancia_capturada(client, session, admin_user):
+    headers = _auth_headers(client, "admin@test.mx")
+    _setup(client, headers)
+    s = session.exec(select(Servicio)).one()
+    for v in session.exec(select(Viaje)).all():
+        v.distancia_km = 35
+        session.add(v)
+    session.add(CargaCombustible(id=uuid.uuid4(), servicio_id=s.id, unidad_id=s.unidad_id, litros=10, importe=240,
+                                 precio_litro=24, km=150, cargada_at=datetime(2026, 10, 3, 18, tzinfo=UTC)))
+    session.commit()
+    assert client.get(f"{API}/combustible", headers=headers).json()["items"][0]["km"] == 150
